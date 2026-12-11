@@ -21,8 +21,9 @@ def test_capabilities_honest():
     names = {e["name"]: e["available"] for e in data["engines"]}
     assert names["SymPy"] is True
     # Lean status must match the machine; never claimed without a binary.
-    import shutil
-    assert names["Lean 4 + Mathlib"] == (shutil.which("lean") is not None)
+    from app import lean_engine
+
+    assert names["Lean 4 + Mathlib"] == (lean_engine.lean_binary() is not None)
 
 
 def test_solve_endpoint():

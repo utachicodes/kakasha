@@ -14,8 +14,9 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import assess, knowledge, lean_engine, research, solver, store, tutor
+from . import assess, engines, knowledge, lean_engine, research, solver, store, tutor
 from .expr import ExpressionError
+from .latex import convert_latex
 
 app = FastAPI(title="Kakasha Mathematical Intelligence Workspace", version="0.1.0")
 
@@ -29,12 +30,28 @@ app.add_middleware(
 
 class SolveRequest(BaseModel):
     expression: str = ""
+    latex: str = ""
     operation: str = "simplify"
     variable: str = "x"
     limit_point: str = "0"
+    lower: str = ""
+    upper: str = ""
+    ode_rhs: str = ""
+    ode_dependent: str = "y"
+    ode_x0: str = ""
+    ode_y0: str = ""
     matrix: list | None = None
     matrix_operation: str | None = None
     user_id: str = "anonymous"
+
+
+class ConvertLatexRequest(BaseModel):
+    latex: str
+
+
+class EngineRequest(BaseModel):
+    operation: str
+    params: dict = Field(default_factory=dict)
 
 
 class CheckWorkRequest(BaseModel):
@@ -119,24 +136,99 @@ def curriculum_topic(topic_id: str):
     return found
 
 
+@app.post("/api/convert-latex")
+def convert_latex_endpoint(req: ConvertLatexRequest):
+    try:
+        conv = convert_latex(req.latex)
+    except ExpressionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "expression": conv.expression,
+        "kind": conv.kind,
+        "variable": conv.variable,
+        "lower": conv.lower,
+        "upper": conv.upper,
+        "index_variable": conv.index_variable,
+        "extra": conv.extra,
+    }
+
+
 @app.post("/api/solve")
 def solve(req: SolveRequest):
     try:
-        if req.operation == "matrix":
+        expression = req.expression
+        operation = req.operation
+        variable = req.variable
+        lower, upper, limit_point = req.lower, req.upper, req.limit_point
+        # Editor LaTeX takes precedence over the plain-text field and can
+        # carry integral/summation/limit structure with it.
+        if req.latex.strip() and operation != "matrix":
+            conv = convert_latex(req.latex)
+            expression = conv.expression
+            if conv.kind == "integral" and operation == "integrate":
+                if conv.lower is not None and conv.upper is not None:
+                    operation = "integrate_definite"
+                    lower, upper = conv.lower, conv.upper
+                if conv.variable:
+                    variable = conv.variable
+            elif conv.kind == "summation":
+                operation = "summation"
+                variable = conv.index_variable or conv.variable or "k"
+                if conv.lower is not None:
+                    lower = conv.lower
+                if conv.upper is not None:
+                    upper = conv.upper
+            elif conv.kind == "derivative":
+                operation = "differentiate2" if conv.extra.get("order") == 2 else "differentiate"
+                if conv.variable:
+                    variable = conv.variable
+            elif conv.kind == "limit":
+                operation = "limit"
+                if conv.variable:
+                    variable = conv.variable
+                if conv.lower is not None:
+                    limit_point = conv.lower
+        if operation == "matrix":
             sol = solver.solve_matrix(req.matrix or [], req.matrix_operation or "determinant")
-        elif req.operation == "limit":
-            sol = solver.solve_limit(req.expression, req.variable, req.limit_point)
+        elif operation == "limit":
+            sol = solver.solve_limit(expression, variable, limit_point)
+        elif operation == "integrate_definite":
+            sol = solver.solve_definite_integral(expression, variable, lower or "0", upper or "oo")
+        elif operation == "summation":
+            sol = solver.solve_summation(expression, variable, lower or "0", upper or "oo")
+        elif operation == "ode":
+            sol = solver.solve_ode(req.ode_rhs or expression, variable, req.ode_dependent, req.ode_x0, req.ode_y0)
         else:
-            sol = solver.solve_expression(req.expression, req.operation, req.variable)
+            sol = solver.solve_expression(expression, operation, variable)
     except ExpressionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"computation failed: {exc}") from exc
     payload = sol.to_dict()
     store.record_solve(req.user_id, sol.operation, sol.classification,
-                       req.expression or str(req.matrix), sol.result_str or sol.result_latex,
+                       req.latex or expression or str(req.matrix), sol.result_str or sol.result_latex,
                        sol.verification_status)
     return payload
+
+
+@app.post("/api/pari")
+def pari(req: EngineRequest):
+    try:
+        return engines.pari_op(req.operation, req.params)
+    except ExpressionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"PARI/GP failed: {exc}") from exc
+
+
+@app.post("/api/gap")
+def gap(req: EngineRequest):
+    try:
+        return engines.gap_op(req.operation, req.params)
+    except ExpressionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"GAP failed: {exc}") from exc
 
 
 @app.post("/api/check-work")

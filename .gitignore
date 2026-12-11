@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 backend/kakasha.db
+kakasha.db
 node_modules/
 frontend/.next/
 .next/
