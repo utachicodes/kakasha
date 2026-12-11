@@ -24,6 +24,10 @@ def test_capabilities_honest():
     from app import lean_engine
 
     assert names["Lean 4 + Mathlib"] == (lean_engine.lean_binary() is not None)
+    from app import engines
+
+    assert names["PARI/GP"] == engines.pari_available()
+    assert names["GAP"] == engines.gap_available()
 
 
 def test_solve_endpoint():
