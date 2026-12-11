@@ -1,0 +1,81 @@
+name: Docker and Lean proofs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/docker-lean.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/docker-lean.yml"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  lean-proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lean toolchain via elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.14.0
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          ls "$HOME"/.elan/toolchains/*/bin/lean
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Core Lean proofs must be kernel-verified
+        run: |
+          PYTHONPATH=backend python3 - <<'PY'
+          from app import lean_engine
+          failures = []
+          for theorem_id in ["add_comm_nat", "mul_comm_nat", "sum_first_naturals"]:
+              result = lean_engine.attempt_proof(theorem_id)
+              print(theorem_id, result["status"])
+              if result["status"] != "formal_proof_verified":
+                  failures.append((theorem_id, result.get("detail"), result.get("compiler_output", "")[-2000:]))
+          if failures:
+              for tid, detail, out in failures:
+                  print("FAILED", tid, detail)
+                  print(out)
+              raise SystemExit(1)
+          print("all core proofs verified by the Lean kernel")
+          PY
+
+  full-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build full-engine backend image
+        run: docker build -f backend/Dockerfile.full -t kakasha-backend:full backend/
+      - name: Smoke test engines inside the image
+        run: |
+          docker run --rm kakasha-backend:full sh -c 'gp --version | head -1; gap --version 2>&1 | head -1; tesseract --version | head -1; ls /root/.elan/toolchains/*/bin/lean && /root/.elan/toolchains/*/bin/lean --version; python3 -c "import scipy, numpy, sympy; print(scipy.__version__, numpy.__version__, sympy.__version__)"'
+      - name: Smoke test the API from the image
+        run: |
+          docker run -d --name kakasha-smoke -p 8011:8000 kakasha-backend:full
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8011/health && break || sleep 2; done
+          curl -fsS http://127.0.0.1:8011/api/capabilities | python3 -c "import sys,json; d=json.load(sys.stdin); print([(e['name'], e['available']) for e in d['engines']])"
+          docker logs kakasha-smoke
+          docker rm -f kakasha-smoke
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push image to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          IMAGE="ghcr.io/${{ github.repository_owner }}/kakasha-backend"
+          docker tag kakasha-backend:full "$IMAGE:latest"
+          docker tag kakasha-backend:full "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:latest"
+          docker push "$IMAGE:${{ github.sha }}"
