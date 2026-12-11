@@ -1,82 +1,126 @@
-"""SQLite persistence for solve history and learner mastery."""
+"""Persistence for solve history and learner mastery.
+
+Uses PostgreSQL when DATABASE_URL points at a Postgres database (the
+docker-compose deployment does this), and SQLite otherwise. The query
+shapes are identical apart from placeholders.
+"""
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 
 _lock = threading.Lock()
+
+
+def _database_url() -> str:
+    return os.environ.get("DATABASE_URL", "")
+
+
+def _is_postgres() -> bool:
+    return _database_url().startswith(("postgres://", "postgresql://"))
 
 
 def db_path() -> str:
     return os.environ.get("KAKASHA_DB", "kakasha.db")
 
 
+@contextmanager
 def _connect():
-    conn = sqlite3.connect(db_path())
-    conn.row_factory = sqlite3.Row
-    return conn
+    if _is_postgres():
+        import psycopg
+        from psycopg.rows import dict_row
+
+        conn = psycopg.connect(_database_url(), row_factory=dict_row)
+        try:
+            yield conn
+            conn.commit()
+        finally:
+            conn.close()
+    else:
+        conn = sqlite3.connect(db_path())
+        conn.row_factory = sqlite3.Row
+        try:
+            yield conn
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _q(sql: str) -> str:
+    return sql.replace("?", "%s") if _is_postgres() else sql
+
+
+def _rows(cursor) -> list:
+    if _is_postgres():
+        return cursor.fetchall()
+    return [dict(r) for r in cursor.fetchall()]
 
 
 def init_db():
     with _lock, _connect() as conn:
         conn.execute(
             """CREATE TABLE IF NOT EXISTS solves (
+                id BIGSERIAL PRIMARY KEY,
+                user_id TEXT, operation TEXT, classification TEXT,
+                input_text TEXT, result_text TEXT, verification_status TEXT,
+                created_at DOUBLE PRECISION)"""
+            if _is_postgres() else
+            """CREATE TABLE IF NOT EXISTS solves (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id TEXT, operation TEXT, classification TEXT,
                 input_text TEXT, result_text TEXT, verification_status TEXT,
                 created_at REAL)"""
         )
+        key_type = "BIGSERIAL PRIMARY KEY" if _is_postgres() else "INTEGER PRIMARY KEY AUTOINCREMENT"
         conn.execute(
-            """CREATE TABLE IF NOT EXISTS attempts (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id TEXT, topic TEXT, correct INTEGER, created_at REAL)"""
+            f"""CREATE TABLE IF NOT EXISTS attempts (
+                id {key_type},
+                user_id TEXT, topic TEXT, correct INTEGER, created_at {('DOUBLE PRECISION' if _is_postgres() else 'REAL')})"""
         )
-        conn.commit()
 
 
 def record_solve(user_id, operation, classification, input_text, result_text, status):
     init_db()
     with _lock, _connect() as conn:
         conn.execute(
-            "INSERT INTO solves (user_id, operation, classification, input_text, result_text, verification_status, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            _q("INSERT INTO solves (user_id, operation, classification, input_text, result_text, verification_status, created_at)"
+               " VALUES (?, ?, ?, ?, ?, ?, ?)"),
             (user_id, operation, classification, input_text, result_text, status, time.time()),
         )
-        conn.commit()
 
 
 def record_attempt(user_id, topic, correct: bool):
     init_db()
     with _lock, _connect() as conn:
         conn.execute(
-            "INSERT INTO attempts (user_id, topic, correct, created_at) VALUES (?, ?, ?, ?)",
+            _q("INSERT INTO attempts (user_id, topic, correct, created_at) VALUES (?, ?, ?, ?)"),
             (user_id, topic, 1 if correct else 0, time.time()),
         )
-        conn.commit()
 
 
 def mastery(user_id: str):
     init_db()
     with _lock, _connect() as conn:
-        rows = conn.execute(
-            "SELECT topic, COUNT(*) AS n, SUM(correct) AS c FROM attempts WHERE user_id = ? GROUP BY topic",
+        rows = _rows(conn.execute(
+            _q("SELECT topic, COUNT(*) AS n, SUM(correct) AS c FROM attempts WHERE user_id = ? GROUP BY topic"),
             (user_id,),
-        ).fetchall()
-        history = conn.execute(
-            "SELECT operation, classification, input_text, result_text, verification_status, created_at"
-            " FROM solves WHERE user_id = ? ORDER BY id DESC LIMIT 50",
+        ))
+        history = _rows(conn.execute(
+            _q("SELECT operation, classification, input_text, result_text, verification_status, created_at"
+               " FROM solves WHERE user_id = ? ORDER BY id DESC LIMIT 50"),
             (user_id,),
-        ).fetchall()
+        ))
     topics = {}
     for r in rows:
         n = r["n"]
         c = r["c"] or 0
-        topics[r["topic"]] = {"attempts": n, "correct": c, "score": (c / n if n else 0.0)}
+        topics[r["topic"]] = {"attempts": int(n), "correct": int(c), "score": (c / n if n else 0.0)}
     return {
         "user_id": user_id,
         "topics": topics,
-        "recent_solves": [dict(h) for h in history],
+        "recent_solves": history,
+        "backend": "postgresql" if _is_postgres() else "sqlite",
     }
