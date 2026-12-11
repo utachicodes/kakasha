@@ -225,3 +225,86 @@ def gap_op(operation: str, params: dict):
                 "verification_status": "exact_symbolic_verified" if ok else "unverified",
                 "evidence": f"order cross-checked against the closed form {expected}" if ok else "order disagrees with the closed form"}
     raise ExpressionError(f"unsupported GAP operation: {operation}")
+
+
+# ---------------- SageMath ----------------
+
+def _sage_binary() -> str | None:
+    found = shutil.which("sage")
+    if found:
+        return found
+    import os
+
+    for candidate in (
+        "/opt/conda/bin/sage",
+        os.path.expanduser("~/miniconda3/envs/sage/bin/sage"),
+        os.path.expanduser("~/miniforge3/envs/sage/bin/sage"),
+        os.path.expanduser("~/mambaforge/envs/sage/bin/sage"),
+        "/opt/homebrew/bin/sage",
+    ):
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def sage_available() -> bool:
+    return _sage_binary() is not None
+
+
+def _parse_sage_factors(text: str):
+    """Parse Sage factor() output such as '2^3 * 3^2 * 5' into prime/exponent pairs."""
+    factors = []
+    cleaned = text.strip().strip("*").strip()
+    if not cleaned or cleaned == "1":
+        return factors
+    for term in cleaned.split("*"):
+        term = term.strip().strip("()")
+        if not term:
+            continue
+        if "^" in term:
+            prime_s, exp_s = term.split("^", 1)
+            factors.append({"prime": int(prime_s.strip()), "exponent": int(exp_s.strip())})
+        else:
+            factors.append({"prime": int(term), "exponent": 1})
+    return factors
+
+
+def sage_op(operation: str, params: dict):
+    binary = _sage_binary()
+    if binary is None:
+        return {"engine": "SageMath", "available": False, "status": "unavailable",
+                "detail": "sage binary not found (install SageMath via conda-forge; see Dockerfile.full INSTALL_SAGE)"}
+    if operation == "factorint":
+        n = _valid_int(params.get("n"), "n")
+        if n == 0 or abs(n) > 10**18:
+            raise ExpressionError("n must be nonzero with at most 10^18 magnitude")
+        proc = subprocess.run([binary, "-c", f"print(factor({n}))"],
+                              capture_output=True, text=True, timeout=300)
+        if proc.returncode != 0:
+            raise ExpressionError(f"sage failed: {(proc.stderr or proc.stdout)[-500:]}")
+        lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+        factors = _parse_sage_factors(lines[-1] if lines else "")
+        product = 1
+        for f in factors:
+            product *= f["prime"] ** f["exponent"]
+        ok = product == abs(n)
+        return {"engine": "SageMath", "available": True, "operation": operation, "n": n,
+                "factors": factors,
+                "verification_status": "exact_symbolic_verified" if ok else "unverified",
+                "evidence": "product of prime powers equals |n|" if ok else "product does not equal |n|"}
+    if operation == "ellrank":
+        a = _valid_int(params.get("a"), "a", -100, 100)
+        b = _valid_int(params.get("b"), "b", -100, 100)
+        if 4 * a**3 + 27 * b**2 == 0:
+            raise ExpressionError("singular curve: 4a^3 + 27b^2 = 0")
+        proc = subprocess.run([binary, "-c", f"print(EllipticCurve([{a},{b}]).rank())"],
+                              capture_output=True, text=True, timeout=600)
+        if proc.returncode != 0:
+            raise ExpressionError(f"sage failed: {(proc.stderr or proc.stdout)[-500:]}")
+        lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+        rank = int(lines[-1]) if lines else None
+        return {"engine": "SageMath", "available": True, "operation": operation,
+                "curve": f"y^2 = x^3 + ({a})x + ({b})", "rank": rank,
+                "verification_status": "unverified",
+                "evidence": "single-engine result from SageMath; no independent check is implemented"}
+    raise ExpressionError(f"unsupported SageMath operation: {operation}")

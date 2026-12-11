@@ -21,7 +21,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import assess, auth, engines, knowledge, lean_engine, research, solver, store, tutor
+from . import assess, engines, knowledge, lean_engine, research, solver, store, tutor
 from .expr import ExpressionError
 from .latex import convert_latex
 
@@ -94,11 +94,9 @@ async def _rate_limit_middleware(request, call_next):
 
 
 def _request_uid(request, fallback: str) -> str:
-    header = request.headers.get("authorization", "") if request is not None else ""
-    if header.lower().startswith("bearer "):
-        uid = auth.user_id_for_token(header[7:].strip())
-        if uid:
-            return uid
+    # No accounts: identity is a browser-generated id persisted in
+    # localStorage and sent as user_id by the frontend. The server
+    # simply groups history/attempts under that opaque id.
     return fallback or "anonymous"
 
 
@@ -189,11 +187,6 @@ class ProveRequest(BaseModel):
     theorem_id: str
 
 
-class AuthRequest(BaseModel):
-    email: str
-    password: str
-
-
 class ShareRequest(BaseModel):
     payload: dict
 
@@ -221,7 +214,7 @@ def capabilities():
     engine_list = [
         {"name": "SymPy", "role": "symbolic computation", "available": True, "version": sympy.__version__},
         {"name": "NumPy/SciPy", "role": "numeric cross-checks", "available": _numpy_available()},
-        {"name": "SageMath", "role": "advanced computation (adapter specified)", "available": shutil.which("sage") is not None},
+        {"name": "SageMath", "role": "advanced computation (SageMath)", "available": engines.sage_available()},
         {"name": "PARI/GP", "role": "computational number theory", "available": engines.pari_available()},
         {"name": "GAP", "role": "computational algebra", "available": engines.gap_available()},
         {"name": "Lean 4 + Mathlib", "role": "formal proof verification", "available": lean_engine.lean_binary() is not None},
@@ -450,37 +443,6 @@ def get_mastery(user_id: str, request: Request):
     return m
 
 
-@app.post("/api/auth/signup")
-def signup(req: AuthRequest):
-    try:
-        uid, token = auth.register(req.email, req.password)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=409, detail="could not create account") from exc
-    return {"token": token, "user_id": f"u{uid}", "email": req.email.strip().lower()}
-
-
-@app.post("/api/auth/login")
-def login(req: AuthRequest):
-    got = auth.authenticate(req.email, req.password)
-    if got is None:
-        raise HTTPException(status_code=401, detail="invalid email or password")
-    uid, token = got
-    return {"token": token, "user_id": f"u{uid}", "email": req.email.strip().lower()}
-
-
-@app.get("/api/auth/me")
-def me(request: Request):
-    uid = _request_uid(request, "")
-    if not uid.startswith("u"):
-        raise HTTPException(status_code=401, detail="not authenticated")
-    row = store.get_user_by_id(int(uid[1:]))
-    if row is None:
-        raise HTTPException(status_code=401, detail="not authenticated")
-    return {"user_id": uid, "email": row["email"]}
-
-
 @app.post("/api/share")
 def create_share(req: ShareRequest):
     payload_json = json.dumps(req.payload)
@@ -614,6 +576,16 @@ async def ocr_upload(file: UploadFile = File(...)):
             raise HTTPException(status_code=422, detail="OCR found no text in this image")
         return {"kind": "image-ocr", "engine": "tesseract", "text": text[:20000], "needs_confirmation": True}
     raise HTTPException(status_code=422, detail="unsupported file type: upload an image or a PDF")
+
+
+@app.post("/api/sage")
+def sage(req: EngineRequest):
+    try:
+        return engines.sage_op(req.operation, req.params)
+    except ExpressionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"SageMath failed: {exc}") from exc
 
 
 @app.post("/api/errors")
