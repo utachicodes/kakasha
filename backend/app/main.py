@@ -102,15 +102,15 @@ def health():
 
 @app.get("/api/capabilities")
 def capabilities():
-    engines = [
+    engine_list = [
         {"name": "SymPy", "role": "symbolic computation", "available": True, "version": sympy.__version__},
         {"name": "NumPy/SciPy", "role": "numeric cross-checks", "available": _numpy_available()},
         {"name": "SageMath", "role": "advanced computation (adapter specified)", "available": shutil.which("sage") is not None},
-        {"name": "PARI/GP", "role": "computational number theory (adapter specified)", "available": shutil.which("gp") is not None},
-        {"name": "GAP", "role": "computational algebra (adapter specified)", "available": shutil.which("gap") is not None},
+        {"name": "PARI/GP", "role": "computational number theory", "available": engines.pari_available()},
+        {"name": "GAP", "role": "computational algebra", "available": engines.gap_available()},
         {"name": "Lean 4 + Mathlib", "role": "formal proof verification", "available": lean_engine.lean_binary() is not None},
     ]
-    return {"engines": engines, "curriculum": knowledge.curriculum_graph()}
+    return {"engines": engine_list, "curriculum": knowledge.curriculum_graph()}
 
 
 def _numpy_available() -> bool:
