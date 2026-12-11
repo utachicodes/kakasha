@@ -1,0 +1,19 @@
+# Full-engine compose override: build the backend from Dockerfile.full
+# (PARI/GP, GAP, tesseract, Lean toolchain) instead of the slim image.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.full.yml up --build
+#
+# DATABASE_URL, AUTH_SECRET and CORS_ORIGINS are taken from your shell
+# environment (or a .env file next to this one). Without DATABASE_URL
+# the backend falls back to SQLite inside the container.
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.full
+      args:
+        INSTALL_LEAN: ${INSTALL_LEAN:-true}
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-}
+      - AUTH_SECRET=${AUTH_SECRET:-}
+      - CORS_ORIGINS=${CORS_ORIGINS:-}

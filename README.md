@@ -168,7 +168,22 @@ cd backend && vercel --prod
 cd ../frontend && vercel --prod
 ```
 
-The deployed API is the slim serverless build (see `backend/requirements.txt`): SymPy computation and Neon persistence work as on the server described above, while PARI/GP, GAP, Lean, and SciPy are not present in the function environment and report unavailable. Run the Docker or local install for the full engine set.
+The deployed API is the slim serverless build (see `backend/requirements.txt`): SymPy computation and Neon persistence work as on the server described above, while PARI/GP, GAP, Lean, and SciPy are not present in the function environment and report unavailable. Run the Docker or local install for the full engine set:
+
+```
+docker build -f backend/Dockerfile.full -t kakasha-backend:full backend/
+docker compose -f docker-compose.yml -f docker-compose.full.yml up --build
+```
+
+`backend/Dockerfile.full` adds PARI/GP, GAP, and tesseract from Debian packages, plus a Lean 4 toolchain via elan (skip the download with `--build-arg INSTALL_LEAN=false`). To host it on a container platform, launch from that Dockerfile and set secrets, for example with Fly.io:
+
+```
+fly launch --dockerfile backend/Dockerfile.full --name kakasha-api
+fly secrets set DATABASE_URL=... AUTH_SECRET=... CORS_ORIGINS=https://kakasha.utachi.website
+fly deploy
+```
+
+Then set the frontend project's `NEXT_PUBLIC_API_URL` to the new backend URL and redeploy the frontend. Provisioning needs an account token for the chosen host; none is configured in this repository's development environment, so the Vercel deployment above remains the production path until a token is provided.
 
 ## License
 
