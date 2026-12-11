@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.venv/
+backend/kakasha.db
+node_modules/
+frontend/.next/
+.next/
+dist/
+.DS_Store
+.env
+*.log
+.lean/
+lean/.lake/
