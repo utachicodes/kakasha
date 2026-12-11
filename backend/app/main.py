@@ -39,6 +39,23 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def _strip_vercel_function_prefix(request, call_next):
+    """Vercel rewrites route requests to /api/index.py/<path> and (for
+    backend framework projects) routes using the rewritten destination
+    path, so the ASGI scope arrives as /api/index.py/api/solve for a
+    request to /api/solve. Strip that prefix before routing. Local
+    uvicorn requests never carry it, so this is a no-op in development.
+    """
+    path = request.scope.get("path", "")
+    prefix = "/api/index.py"
+    if path == prefix or path.startswith(prefix + "/"):
+        stripped = path[len(prefix):] or "/"
+        request.scope["path"] = stripped
+        request.scope["raw_path"] = stripped.encode()
+    return await call_next(request)
+
+
 class SolveRequest(BaseModel):
     expression: str = ""
     latex: str = ""
