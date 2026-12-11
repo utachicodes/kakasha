@@ -248,6 +248,13 @@ def _product_rule_steps(expr, var):
 
 
 def solve_expression(expression: str, operation: str, variable: str | None = "x") -> Solution:
+    original_eq = None
+    if operation == "solve" and "=" in expression:
+        lhs_text, _, rhs_text = expression.partition("=")
+        lhs = parse_expression(lhs_text.strip(), variable)
+        rhs = parse_expression(rhs_text.strip(), variable)
+        original_eq = Eq(lhs, rhs)
+        expression = f"(({lhs_text.strip()})-({rhs_text.strip()}))"
     expr = parse_expression(expression, variable)
     var = free_variable(expr, variable) or Symbol(variable or "x")
     classification = classify(expr, operation)
@@ -284,9 +291,10 @@ def solve_expression(expression: str, operation: str, variable: str | None = "x"
                         "expand(result) equals input" if ok else "equivalence check failed",
                         assumptions)
 
-    if operation == "differentiate":
-        traced = _product_rule_steps(expr, var)
-        direct = diff(expr, var)
+    if operation in ("differentiate", "differentiate2"):
+        order = 2 if operation == "differentiate2" else 1
+        traced = _product_rule_steps(expr, var) if order == 1 else None
+        direct = diff(expr, var, order)
         if traced is not None:
             steps, result = traced
         else:
@@ -296,16 +304,28 @@ def solve_expression(expression: str, operation: str, variable: str | None = "x"
                               _latex(result), verification_status=NUMERIC))
         numeric_ok = _numeric_match(result, direct, var)
         # Numeric derivative cross-check against a central difference.
-        h = 1e-6
         cd_ok = True
-        for p in (0.41, 1.07, 2.33):
-            try:
-                approx = (float(expr.subs(var, p + h).evalf()) - float(expr.subs(var, p - h).evalf())) / (2 * h)
-                exact = float(result.subs(var, p).evalf())
-                if abs(approx - exact) > 1e-4 * max(1.0, abs(exact)):
+        if order == 1:
+            h = 1e-6
+            for p in (0.41, 1.07, 2.33):
+                try:
+                    approx = (float(expr.subs(var, p + h).evalf()) - float(expr.subs(var, p - h).evalf())) / (2 * h)
+                    exact = float(result.subs(var, p).evalf())
+                    if abs(approx - exact) > 1e-4 * max(1.0, abs(exact)):
+                        cd_ok = False
+                except Exception:
                     cd_ok = False
-            except Exception:
-                cd_ok = False
+        else:
+            h = 1e-4
+            for p in (0.41, 1.07, 2.33):
+                try:
+                    approx = (float(expr.subs(var, p + h).evalf()) - 2.0 * float(expr.subs(var, p).evalf())
+                              + float(expr.subs(var, p - h).evalf())) / (h * h)
+                    exact = float(result.subs(var, p).evalf())
+                    if abs(approx - exact) > 1e-2 * max(1.0, abs(exact)):
+                        cd_ok = False
+                except Exception:
+                    cd_ok = False
         status = NUMERIC if (numeric_ok and cd_ok) else UNVERIFIED
         ev = ("Result compared with a second symbolic differentiation and with a "
               "central-difference numerical derivative at sample points.")
@@ -351,7 +371,7 @@ def solve_expression(expression: str, operation: str, variable: str | None = "x"
         raise ExpressionError("use solve_limit for limit operations")
 
     if operation == "solve":
-        eq = expr if isinstance(expr, Eq) else Eq(expr, 0)
+        eq = original_eq if original_eq is not None else (expr if isinstance(expr, Eq) else Eq(expr, 0))
         try:
             solset = solveset(eq, var, domain=S.Reals)
             sols = sorted(str(s) for s in solset.args) if hasattr(solset, "args") else [str(solset)]
@@ -386,12 +406,159 @@ def solve_expression(expression: str, operation: str, variable: str | None = "x"
     raise ExpressionError(f"unsupported operation: {operation}")
 
 
+def _parse_point(point_text: str, variable: str):
+    cleaned = str(point_text).strip()
+    if cleaned in ("oo", "inf", "+oo"):
+        return S.Infinity
+    if cleaned in ("-oo", "-inf"):
+        return S.NegativeInfinity
+    try:
+        return parse_number(cleaned)
+    except Exception:
+        return parse_expression(cleaned, variable)
+
+
+def solve_definite_integral(expression: str, variable: str, lower_text: str, upper_text: str) -> Solution:
+    expr = parse_expression(expression, variable)
+    var = free_variable(expr, variable) or Symbol(variable or "x")
+    lo = _parse_point(lower_text, variable)
+    hi = _parse_point(upper_text, variable)
+    result = integrate(expr, (var, lo, hi))
+    steps = [Step("Evaluate the definite integral", "Fundamental theorem of calculus (SymPy)",
+                  _latex(result), verification_status=NUMERIC)]
+    numeric_ok, evidence = False, "independent numeric quadrature was not available"
+    try:
+        exact_val = float(result.evalf())
+        lo_f, hi_f = float(lo.evalf()), float(hi.evalf())
+        f = expr.subs(var, Symbol("_t"))
+        # Composite Simpson rule for finite intervals; SciPy quad otherwise.
+        if lo_f == lo_f and hi_f == hi_f and abs(lo_f) != float("inf") and abs(hi_f) != float("inf"):
+            n = 4000
+            hstep = (hi_f - lo_f) / n
+            total = 0.0
+            from sympy import lambdify
+
+            fn = lambdify(var, expr, modules="math")
+            for i in range(n + 1):
+                weight = 1.0 if i in (0, n) else (4.0 if i % 2 == 1 else 2.0)
+                total += weight * float(fn(lo_f + i * hstep))
+            approx = total * hstep / 3.0
+        else:
+            from scipy.integrate import quad
+            from sympy import lambdify
+
+            fn = lambdify(var, expr, modules="math")
+            approx, _err = quad(fn, lo_f, hi_f, limit=200)
+        numeric_ok = abs(approx - exact_val) <= 1e-6 * max(1.0, abs(exact_val), abs(approx))
+        evidence = f"independent numeric quadrature: {approx:.10g}, engine value: {exact_val:.10g}"
+        steps[0].verification_status = NUMERIC if numeric_ok else UNVERIFIED
+    except Exception as exc:
+        evidence = f"numeric cross-check unavailable: {exc}"
+    has_integral = getattr(result, "has", lambda t: False)(Integral)
+    if has_integral:
+        return Solution("integrate_definite", "calculus", _latex(Integral(expr, (var, lo, hi))), "", "",
+                        [Step("Attempted definite integration", "SymPy integrator",
+                              "The engine returned an unevaluated integral.", verification_status=UNVERIFIED)],
+                        UNVERIFIED, "unevaluated integral returned by the engine",
+                        [f"Bounds: {lower_text} to {upper_text}."])
+    return Solution("integrate_definite", "calculus", _latex(Integral(expr, (var, lo, hi))),
+                    _latex(result), str(result), steps,
+                    NUMERIC if numeric_ok else UNVERIFIED, evidence,
+                    [f"Bounds: {lower_text} to {upper_text}.", "Numeric agreement is evidence, not a formal proof."])
+
+
+def solve_summation(expression: str, index_variable: str, lower_text: str, upper_text: str) -> Solution:
+    from sympy import summation
+
+    expr = parse_expression(expression, index_variable)
+    var = Symbol(index_variable)
+    if var not in expr.free_symbols and expr.free_symbols:
+        var = sorted(expr.free_symbols, key=lambda s: s.name)[0]
+    lo = _parse_point(lower_text, index_variable)
+    hi = _parse_point(upper_text, index_variable)
+    result = summation(expr, (var, lo, hi))
+    steps = [Step("Evaluate the sum", "Summation (SymPy)", _latex(result), verification_status=UNVERIFIED)]
+    status, evidence = UNVERIFIED, "no independent finite check was available"
+    try:
+        lo_i, hi_i = int(lo), int(hi)
+        direct = sum((expr.subs(var, k) for k in range(lo_i, hi_i + 1)), S.Zero)
+        if _is_zero(direct - result):
+            status, evidence = EXACT, "direct term-by-term exact sum agrees with the closed form"
+            steps[0].verification_status = EXACT
+        else:
+            evidence = "direct term-by-term sum does not agree with the closed form"
+    except Exception:
+        # Symbolic upper bound: spot-check one numeric instance.
+        try:
+            upper_sym = hi
+            check_n = 6
+            direct = sum((expr.subs(var, k) for k in range(int(lo), check_n + 1)), S.Zero)
+            at_n = result.subs(upper_sym, check_n)
+            if _is_zero(simplify(direct - at_n)):
+                status = NUMERIC
+                evidence = f"closed form matches the direct sum at upper bound {check_n} (one-instance evidence, not a proof)"
+                steps[0].verification_status = NUMERIC
+        except Exception:
+            pass
+    return Solution("summation", "discrete mathematics", _latex(expr), _latex(result), str(result),
+                    steps, status, evidence,
+                    [f"Summation index {var} from {lower_text} to {upper_text}."])
+
+
+def solve_ode(rhs_expression: str, variable: str = "x", dependent: str = "y",
+              x0_text: str = "", y0_text: str = "") -> Solution:
+    from sympy import Derivative, Function, dsolve
+
+    var = Symbol(variable)
+    dep_sym = Symbol(dependent)
+    f = Function(dependent)(var)
+    rhs_parsed = parse_expression(rhs_expression, variable)
+    rhs = rhs_parsed.subs(dep_sym, f)
+    eq = Eq(Derivative(f, var), rhs)
+    ics = None
+    assumptions = [f"Solving d{dependent}/d{variable} = {rhs_expression}."]
+    if x0_text.strip() and y0_text.strip():
+        x0 = _parse_point(x0_text, variable)
+        y0 = _parse_point(y0_text, variable)
+        ics = {f.subs(var, x0): y0}
+        assumptions.append(f"Initial condition {dependent}({x0_text}) = {y0_text}.")
+    try:
+        sol = dsolve(eq, f, ics=ics) if ics else dsolve(eq, f)
+    except Exception as exc:
+        raise ExpressionError(f"ODE solver failed: {exc}") from exc
+    sols = sol if isinstance(sol, list) else [sol]
+    steps: list[Step] = []
+    all_ok = True
+    parts = []
+    for one in sols:
+        rhs_sol = one.rhs
+        lhs_deriv = diff(rhs_sol, var)
+        rhs_at_sol = simplify(rhs.subs(f, rhs_sol))
+        residual = simplify(lhs_deriv - rhs_at_sol)
+        ok = residual == 0
+        ic_ok = True
+        if ics:
+            (point, val), = ics.items()
+            x0v = list(point.args)[0]
+            ic_ok = simplify(rhs_sol.subs(var, x0v) - val) == 0
+            ok = ok and ic_ok
+        all_ok = all_ok and ok
+        steps.append(Step("Verify by substitution into the ODE", "Residual check: y' - RHS(x, y)",
+                          _latex(residual), verification_status=EXACT if ok else UNVERIFIED,
+                          detail="Initial condition also checked." if ics else ""))
+        parts.append(str(rhs_sol))
+    input_latex = _latex(eq)
+    return Solution("ode", "differential equations", input_latex,
+                    ", ".join(_latex(p) for p in parts), ", ".join(parts), steps,
+                    EXACT if all_ok else UNVERIFIED,
+                    "differentiating the solution and substituting back gives residual 0"
+                    if all_ok else "residual check failed", assumptions)
+
+
 def solve_limit(expression: str, variable: str, point_text: str) -> Solution:
     expr = parse_expression(expression, variable)
     var = free_variable(expr, variable) or Symbol(variable or "x")
-    point = parse_number(point_text) if point_text not in ("oo", "-oo", "inf") else S.Infinity
-    if point_text == "-oo":
-        point = S.NegativeInfinity
+    point = _parse_point(point_text, variable)
     result = limit(expr, var, point)
     steps = [Step(f"Take the limit as {var} approaches {point_text}", "Limit computation (SymPy)",
                   _latex(result), verification_status=NUMERIC)]

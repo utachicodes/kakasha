@@ -4,7 +4,10 @@ services:
     ports:
       - "8000:8000"
     environment:
+      - DATABASE_URL=postgresql://kakasha:kakasha@postgres:5432/kakasha
       - KAKASHA_DB=/data/kakasha.db
+    depends_on:
+      - postgres
     volumes:
       - kakasha-data:/data
   frontend:
