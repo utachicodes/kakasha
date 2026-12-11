@@ -132,6 +132,8 @@ class SolveRequest(BaseModel):
     ode_x0: str = ""
     ode_y0: str = ""
     series_terms: int = 6
+    graph_source: int = 0
+    graph_target: int = 1
     matrix: list | None = None
     matrix_operation: str | None = None
     user_id: str = "anonymous"
@@ -194,6 +196,13 @@ class AuthRequest(BaseModel):
 
 class ShareRequest(BaseModel):
     payload: dict
+
+
+class StatsRequest(BaseModel):
+    distribution: str
+    kind: str
+    params: dict = Field(default_factory=dict)
+    x: str = ""
 
 
 class ErrorReportRequest(BaseModel):
@@ -307,6 +316,19 @@ def solve(req: SolveRequest, request: Request):
             sol = solver.solve_ode(req.ode_rhs or expression, variable, req.ode_dependent, req.ode_x0, req.ode_y0)
         elif operation == "series_expand":
             sol = solver.solve_series_expansion(expression, variable, limit_point or "0", req.series_terms)
+        elif operation == "laplace":
+            sol = solver.solve_laplace(expression, variable, inverse=False)
+        elif operation == "inverse_laplace":
+            sol = solver.solve_laplace(expression, variable, inverse=True)
+        elif operation == "fourier":
+            sol = solver.solve_fourier(expression, variable, inverse=False)
+        elif operation == "inverse_fourier":
+            sol = solver.solve_fourier(expression, variable, inverse=True)
+        elif operation == "optimize":
+            sol = solver.solve_optimize(expression, variable)
+        elif operation == "graph":
+            sol = solver.solve_graph(req.matrix or [], req.matrix_operation or "shortest",
+                                     req.graph_source, req.graph_target)
         else:
             sol = solver.solve_expression(expression, operation, variable)
     except ExpressionError as exc:
@@ -515,6 +537,16 @@ def review_queue(user_id: str, request: Request):
         due.append(entry)
     due.sort(key=lambda e: -e["days_since"])
     return {"user_id": uid, "due": due}
+
+
+@app.post("/api/stats")
+def stats(req: StatsRequest):
+    try:
+        return solver.stats_query(req.distribution, req.kind, req.params, req.x)
+    except ExpressionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"statistics computation failed: {exc}") from exc
 
 
 @app.post("/api/errors")

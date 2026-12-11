@@ -8,9 +8,14 @@ from app.latex import convert_latex
 from app.solver import (
     solve_definite_integral,
     solve_expression,
+    solve_fourier,
+    solve_graph,
+    solve_laplace,
     solve_ode,
+    solve_optimize,
     solve_series_expansion,
     solve_summation,
+    stats_query,
 )
 
 
@@ -92,6 +97,63 @@ def test_unicode_symbols_parse():
     assert str(parse_expression("5!")) == "120"
     assert "theta" in str(parse_expression("2θ"))
     assert "Abs" in str(parse_expression("|x-1|"))
+
+
+def test_laplace_roundtrip_exact():
+    sol = solve_laplace("exp(-2*x)", "x")
+    assert sol.verification_status == "exact_symbolic_verified"
+    assert "1/(s + 2)" in sol.result_str
+
+
+def test_inverse_laplace_exact():
+    sol = solve_laplace("1/(s+2)", "s", inverse=True)
+    assert sol.verification_status == "exact_symbolic_verified"
+    assert "exp(-2*t)" in sol.result_str
+
+
+def test_fourier_gaussian_result():
+    sol = solve_fourier("exp(-x**2)", "x")
+    assert sol.result_str
+    assert "sqrt(pi)" in sol.result_str
+
+
+def test_optimize_univariate_classification():
+    sol = solve_optimize("x**3 - 3*x", "x")
+    assert sol.verification_status == "exact_symbolic_verified"
+    assert "local maximum" in sol.result_str
+    assert "local minimum" in sol.result_str
+
+
+def test_optimize_bivariate_saddle_and_minimum():
+    saddle = solve_optimize("x**2 - y**2", "x,y")
+    assert "saddle point" in saddle.result_str
+    bowl = solve_optimize("x**2 + y**2 + 2*x", "x,y")
+    assert "local minimum" in bowl.result_str
+    assert "x=-1" in bowl.result_str
+
+
+def test_graph_shortest_and_mst_exact():
+    adj = [[0, 2, 5], [2, 0, 1], [5, 1, 0]]
+    path = solve_graph(adj, "shortest", 0, 2)
+    assert path.verification_status == "exact_symbolic_verified"
+    assert "0 -> 1 -> 2" in path.result_str
+    assert "cost=3" in path.result_str
+    mst = solve_graph(adj, "mst")
+    assert mst.verification_status == "exact_symbolic_verified"
+    assert mst.result_str.count("(") == 2
+
+
+def test_stats_distributions():
+    normal = stats_query("normal", "pdf", {"mu": 0, "sigma": 1}, "0")
+    assert normal["verification_status"] == "numerically_checked"
+    assert abs(normal["numeric"] - 0.3989422804014327) < 1e-9
+    b = stats_query("binomial", "pdf", {"n": 10, "p": "1/3"}, "4")
+    assert b["verification_status"] == "numerically_checked"
+    assert b["result_str"] == "4480/19683"
+    e = stats_query("exponential", "cdf", {"rate": 2}, "1")
+    assert e["verification_status"] == "numerically_checked"
+    p = stats_query("poisson", "mean", {"lam": 3})
+    assert p["result_str"] == "3"
 
 
 @pytest.mark.skipif(not pari_available(), reason="gp not installed")
