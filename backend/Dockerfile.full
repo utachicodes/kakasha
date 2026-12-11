@@ -43,9 +43,12 @@ RUN if [ "$INSTALL_SAGE" = "true" ]; then \
 # Lean 4 toolchain (elan). The adapter finds the real binary at
 # ~/.elan/toolchains/*/bin/lean; the elan shim in ~/.elan/bin is ignored.
 RUN if [ "$INSTALL_LEAN" = "true" ]; then \
+      export ELAN_HOME=/root/.elan PATH=/root/.elan/bin:$PATH; \
       curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
         | sh -s -- -y --default-toolchain leanprover/lean4:v4.14.0; \
-      /root/.elan/toolchains/leanprover--lean4---v4.14.0/bin/lean --version; \
+      elan toolchain install leanprover/lean4:v4.14.0; \
+      ls /root/.elan/toolchains/*/bin/lean; \
+      /root/.elan/toolchains/*/bin/lean --version; \
     fi
 
 WORKDIR /app

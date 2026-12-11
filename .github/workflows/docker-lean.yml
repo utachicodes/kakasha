@@ -24,8 +24,12 @@ jobs:
       - name: Install Lean toolchain via elan
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.14.0
+          export PATH="$HOME/.elan/bin:$PATH"
+          # elan-init only records the default toolchain; download it explicitly.
+          elan toolchain install leanprover/lean4:v4.14.0
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           ls "$HOME"/.elan/toolchains/*/bin/lean
+          "$HOME"/.elan/toolchains/*/bin/lean --version
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
