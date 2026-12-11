@@ -37,6 +37,7 @@ def test_capabilities_honest():
 
     assert names["PARI/GP"] == engines.pari_available()
     assert names["GAP"] == engines.gap_available()
+    assert names["SageMath"] == engines.sage_available()
 
 
 def test_solve_endpoint():

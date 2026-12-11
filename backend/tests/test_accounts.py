@@ -12,40 +12,24 @@ from app.main import RateLimiter, app
 client = TestClient(app)
 
 
-def test_signup_login_me_flow():
-    email = "student@example.com"
-    r = client.post("/api/auth/signup", json={"email": email, "password": "correct-horse-1"})
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["user_id"].startswith("u")
-    token = body["token"]
-    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
-    assert me.status_code == 200
-    assert me.json()["email"] == email
-    dup = client.post("/api/auth/signup", json={"email": email, "password": "correct-horse-1"})
-    assert dup.status_code == 400
-    bad = client.post("/api/auth/login", json={"email": email, "password": "wrong-password"})
-    assert bad.status_code == 401
-    good = client.post("/api/auth/login", json={"email": email, "password": "correct-horse-1"})
-    assert good.status_code == 200
-    anon = client.get("/api/auth/me")
-    assert anon.status_code == 401
+def test_no_account_endpoints():
+    # Accounts were removed by product decision: identity is a
+    # browser-generated id, so auth routes must not exist.
+    assert client.post("/api/auth/login", json={"email": "a@b.co", "password": "whatever123"}).status_code == 404
+    assert client.get("/api/auth/me").status_code == 404
 
 
-def test_token_uid_overrides_client_user_id():
-    r = client.post("/api/auth/signup", json={"email": "owner@example.com", "password": "correct-horse-2"})
-    token = r.json()["token"]
-    uid = r.json()["user_id"]
+def test_browser_uid_groups_history():
+    uid = "browser-test-uid-1"
     solved = client.post(
         "/api/solve",
-        json={"expression": "x**2", "operation": "differentiate", "variable": "x", "user_id": "anonymous"},
-        headers={"Authorization": f"Bearer {token}"},
+        json={"expression": "x**7", "operation": "differentiate", "variable": "x", "user_id": uid},
     )
     assert solved.status_code == 200
     mine = client.get(f"/api/mastery/{uid}").json()
-    assert len(mine["recent_solves"]) >= 1
-    anon = client.get("/api/mastery/anonymous").json()
-    assert all(s["input_text"] != "x**2" for s in anon["recent_solves"])
+    assert any(s["input_text"] == "x**7" for s in mine["recent_solves"])
+    other = client.get("/api/mastery/browser-test-uid-other").json()
+    assert all(s["input_text"] != "x**7" for s in other["recent_solves"])
 
 
 def test_share_roundtrip():

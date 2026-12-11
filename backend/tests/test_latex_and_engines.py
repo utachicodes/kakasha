@@ -2,7 +2,7 @@ import shutil
 
 import pytest
 
-from app.engines import gap_available, pari_available, pari_op
+from app.engines import _parse_sage_factors, gap_available, pari_available, pari_op, sage_available, sage_op
 from app.expr import ExpressionError, parse_expression
 from app.latex import convert_latex
 from app.solver import (
@@ -172,6 +172,22 @@ def test_pari_poldisc_agrees_with_sympy():
     out = pari_op("poldisc", {"coeffs": [1, 0, -5, 4]})
     assert out["verification_status"] == "exact_symbolic_verified"
     assert out["result"] == 68
+
+
+def test_sage_factor_parser():
+    assert _parse_sage_factors("2^3 * 3^2 * 5") == [
+        {"prime": 2, "exponent": 3},
+        {"prime": 3, "exponent": 2},
+        {"prime": 5, "exponent": 1},
+    ]
+    assert _parse_sage_factors("7") == [{"prime": 7, "exponent": 1}]
+    assert _parse_sage_factors("1") == []
+
+
+@pytest.mark.skipif(not sage_available(), reason="sage not installed")
+def test_sage_factorint_verified_against_python():
+    out = sage_op("factorint", {"n": 360})
+    assert out["verification_status"] == "exact_symbolic_verified"
 
 
 @pytest.mark.skipif(not gap_available(), reason="gap not installed")
