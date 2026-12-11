@@ -120,6 +120,26 @@ def test_prove_never_fakes_verification():
         assert body["status"] in ("unavailable", "unverified")
 
 
+def test_cors_origins_include_production_and_env(monkeypatch):
+    from app.main import _cors_origins
+
+    monkeypatch.setenv("CORS_ORIGINS", "https://preview.example.com, http://localhost:3000")
+    origins = _cors_origins()
+    assert "https://kakasha.utachi.website" in origins
+    assert "https://preview.example.com" in origins
+    assert origins.count("http://localhost:3000") == 1
+
+
+def test_store_db_path_on_vercel(monkeypatch):
+    from app import store
+
+    monkeypatch.delenv("KAKASHA_DB", raising=False)
+    monkeypatch.setenv("VERCEL", "1")
+    assert store.db_path() == "/tmp/kakasha.db"
+    monkeypatch.setenv("KAKASHA_DB", "/tmp/custom.db")
+    assert store.db_path() == "/tmp/custom.db"
+
+
 def test_curriculum_support_levels():
     data = client.get("/api/curriculum").json()
     by_id = {t["id"]: t for t in data["topics"]}

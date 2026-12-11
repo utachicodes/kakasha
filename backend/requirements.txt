@@ -1,0 +1,10 @@
+# Slim dependency set for the Vercel serverless deployment (backend project).
+# Local/Docker development installs pyproject.toml instead, which also
+# includes NumPy and SciPy for numeric cross-checks. On serverless,
+# SciPy-dependent cross-checks degrade to unverified with the result
+# still returned, and PARI/GP, GAP and Lean report unavailable because
+# their binaries do not exist in the function environment.
+fastapi>=0.115
+pydantic>=2.9
+sympy>=1.13
+psycopg[binary]>=3.2
