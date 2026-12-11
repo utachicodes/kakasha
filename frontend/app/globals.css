@@ -68,7 +68,7 @@ a { color: var(--accent); }
 
 .app {
   display: grid;
-  grid-template-columns: 264px minmax(0, 1fr);
+  grid-template-columns: 272px minmax(0, 1fr);
   min-height: 100vh;
 }
 
@@ -112,6 +112,7 @@ a { color: var(--accent); }
   align-items: baseline;
   gap: 0.65rem;
   width: 100%;
+  min-height: 44px;
   font: inherit;
   font-size: 0.98rem;
   text-align: left;
@@ -244,11 +245,33 @@ label.field > span { display: block; color: var(--ink-soft); font-weight: 600; m
 input[type="text"], input[type="number"], textarea, select {
   font: inherit;
   width: 100%;
+  min-height: 44px;
   padding: 0.55rem 0.7rem;
   border: 1px solid var(--line-strong);
   border-radius: 9px;
   background: var(--panel);
   color: var(--ink);
+}
+
+/* Dropdowns: custom chevron in reserved space so the arrow can never
+   overlap the selected text (Fitts/Hick: clear affordance, no collisions). */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 2.2rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%238a94a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+  background-size: 12px 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+[dir="rtl"] select {
+  padding-right: 0.7rem;
+  padding-left: 2.2rem;
+  background-position: left 0.85rem center;
 }
 
 input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -262,6 +285,7 @@ button.primary {
   font: inherit;
   font-weight: 700;
   font-size: 0.98rem;
+  min-height: 44px;
   padding: 0.6rem 1.4rem;
   border-radius: 999px;
   border: 1px solid var(--accent);
@@ -275,6 +299,7 @@ button.primary:disabled { opacity: 0.55; cursor: wait; }
 
 button.secondary {
   font: inherit;
+  min-height: 44px;
   padding: 0.55rem 1.1rem;
   border-radius: 999px;
   border: 1px solid var(--line-strong);
@@ -289,7 +314,10 @@ button.secondary:hover { border-color: var(--accent); color: var(--accent); }
 .chip {
   font: inherit;
   font-size: 0.88rem;
-  padding: 0.32rem 0.75rem;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.32rem 0.8rem;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--panel-2);
@@ -330,8 +358,9 @@ button.secondary:hover { border-color: var(--accent); color: var(--accent); }
 
 .symbol-btn {
   font: inherit;
-  min-width: 2.6rem;
-  padding: 0.42rem 0.55rem;
+  min-width: 3rem;
+  min-height: 44px;
+  padding: 0.42rem 0.6rem;
   border-radius: 9px;
   border: 1px solid var(--line);
   background: var(--panel);

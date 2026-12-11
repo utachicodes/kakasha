@@ -29,6 +29,17 @@ RUN apt-get update \
       zstd \
  && rm -rf /var/lib/apt/lists/*
 
+# Optional SageMath via conda-forge (multi-gigabyte; off by default).
+# Build with --build-arg INSTALL_SAGE=true on a fast network.
+ARG INSTALL_SAGE=false
+RUN if [ "$INSTALL_SAGE" = "true" ]; then \
+      curl -sSfL https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh -o /tmp/miniforge.sh \
+      && sh /tmp/miniforge.sh -b -p /opt/miniforge3 \
+      && /opt/miniforge3/bin/mamba create -y -n sage -c conda-forge sage \
+      && ln -s /opt/miniforge3/envs/sage/bin/sage /usr/local/bin/sage \
+      && sage --version; \
+    fi
+
 # Lean 4 toolchain (elan). The adapter finds the real binary at
 # ~/.elan/toolchains/*/bin/lean; the elan shim in ~/.elan/bin is ignored.
 RUN if [ "$INSTALL_LEAN" = "true" ]; then \
