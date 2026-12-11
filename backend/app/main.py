@@ -17,7 +17,7 @@ import zlib
 from collections import deque
 
 import sympy
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -547,6 +547,73 @@ def stats(req: StatsRequest):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"statistics computation failed: {exc}") from exc
+
+
+@app.post("/api/ocr")
+async def ocr_upload(file: UploadFile = File(...)):
+    """Extract draft text from an uploaded image (tesseract) or PDF (pypdf).
+
+    The result is always flagged needs_confirmation: OCR of mathematical
+    notation is error-prone, so the frontend loads it into the editor for
+    the user to correct before anything is solved. Scanned-image PDFs
+    without a text layer are rejected with an explanation instead of
+    silently returning empty text.
+    """
+    import io
+    import subprocess
+    import tempfile
+
+    data = await file.read()
+    if len(data) == 0:
+        raise HTTPException(status_code=422, detail="uploaded file is empty")
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=422, detail="file exceeds the 10MB limit")
+    name = (file.filename or "").lower()
+    ctype = (file.content_type or "").lower()
+    if "pdf" in ctype or name.endswith(".pdf"):
+        try:
+            from pypdf import PdfReader
+
+            reader = PdfReader(io.BytesIO(data))
+            text = "\n".join((page.extract_text() or "") for page in reader.pages).strip()
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"could not read PDF: {exc}") from exc
+        if not text:
+            raise HTTPException(
+                status_code=422,
+                detail="no extractable text layer in this PDF (scanned page images are not OCRed by the PDF path; upload a page image instead)",
+            )
+        return {"kind": "pdf-text", "engine": "pypdf", "text": text[:20000], "needs_confirmation": True}
+    if ctype.startswith("image/") or name.rsplit(".", 1)[-1] in ("png", "jpg", "jpeg", "tif", "tiff", "webp", "bmp"):
+        tesseract = shutil.which("tesseract")
+        if tesseract is None:
+            raise HTTPException(
+                status_code=503,
+                detail="image OCR unavailable: tesseract binary not installed on the server (local/Docker installs can add it; the deployed serverless API does not)",
+            )
+        suffix = "." + (name.rsplit(".", 1)[-1] if "." in name else "png")
+        if suffix not in (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp"):
+            suffix = ".png"
+        try:
+            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+                tmp.write(data)
+                tmp_path = tmp.name
+            proc = subprocess.run(
+                [tesseract, tmp_path, "stdout", "--psm", "6"],
+                capture_output=True, text=True, timeout=120,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise HTTPException(status_code=422, detail="OCR timed out after 120 seconds") from exc
+        finally:
+            try:
+                os.unlink(tmp_path)  # type: ignore[bound]
+            except Exception:
+                pass
+        text = (proc.stdout or "").strip()
+        if not text:
+            raise HTTPException(status_code=422, detail="OCR found no text in this image")
+        return {"kind": "image-ocr", "engine": "tesseract", "text": text[:20000], "needs_confirmation": True}
+    raise HTTPException(status_code=422, detail="unsupported file type: upload an image or a PDF")
 
 
 @app.post("/api/errors")
