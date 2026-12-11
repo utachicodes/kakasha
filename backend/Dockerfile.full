@@ -17,6 +17,10 @@
 # Then point the frontend at it (NEXT_PUBLIC_API_URL) and redeploy the frontend.
 FROM python:3.12-slim-bookworm
 
+# Link the published image to this repository so GHCR grants the
+# workflow token permission to create/update the package.
+LABEL org.opencontainers.image.source="https://github.com/utachicodes/kakasha"
+
 ARG INSTALL_LEAN=true
 
 RUN apt-get update \
