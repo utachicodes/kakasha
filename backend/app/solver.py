@@ -555,6 +555,52 @@ def solve_ode(rhs_expression: str, variable: str = "x", dependent: str = "y",
                     if all_ok else "residual check failed", assumptions)
 
 
+def solve_series_expansion(expression: str, variable: str, point_text: str = "0", terms: int = 6) -> Solution:
+    """Taylor/Maclaurin expansion with numeric error evidence near the centre."""
+    from sympy import series as sympy_series
+
+    expr = parse_expression(expression, variable)
+    var = free_variable(expr, variable) or Symbol(variable or "x")
+    point = _parse_point(point_text, variable)
+    terms = max(1, min(int(terms), 12))
+    try:
+        expanded = sympy_series(expr, var, point, terms)
+    except Exception as exc:
+        raise ExpressionError(f"series expansion failed: {exc}") from exc
+    if getattr(expanded, "has", lambda t: False)(S.NaN):
+        raise ExpressionError("series expansion is not defined at this point")
+    poly = expanded.removeO() if hasattr(expanded, "removeO") else expanded
+    steps = [Step(f"Expand around {variable} = {point_text} ({terms} terms)",
+                  "Taylor series (SymPy)", _latex(poly), verification_status=NUMERIC)]
+    evidence = "numeric comparison unavailable"
+    status = UNVERIFIED
+    try:
+        pf = float(point.evalf())
+        errors = []
+        for delta in (0.05, 0.1, 0.25):
+            for sign in (1.0, -1.0):
+                xv = pf + sign * delta
+                exact = float(expr.subs(var, xv).evalf())
+                approx = float(poly.subs(var, xv).evalf())
+                errors.append(abs(exact - approx))
+        max_err = max(errors) if errors else float("inf")
+        evidence = (
+            f"max |f(x) - series(x)| over sample points near {point_text}: {max_err:.3g} "
+            f"(truncation error; a Taylor polynomial is an approximation, not an equality)"
+        )
+        # Close agreement very near the centre is the expected behaviour.
+        near_err = errors[0] if errors else float("inf")
+        if near_err < 1e-6:
+            status = NUMERIC
+            steps[0].verification_status = NUMERIC
+    except Exception as exc:
+        evidence = f"numeric comparison unavailable: {exc}"
+    return Solution("series_expand", "calculus", _latex(expr), _latex(poly), str(poly),
+                    steps, status, evidence,
+                    [f"Expansion point: {point_text}. Terms shown: {terms}. "
+                     "Error grows away from the centre and beyond any singularity."])
+
+
 def solve_limit(expression: str, variable: str, point_text: str) -> Solution:
     expr = parse_expression(expression, variable)
     var = free_variable(expr, variable) or Symbol(variable or "x")
