@@ -1,0 +1,51 @@
+# Full-engine backend image: SymPy + NumPy/SciPy, PARI/GP, GAP,
+# tesseract OCR, and (by default) a Lean 4 toolchain via elan.
+#
+# Build:
+#   docker build -f backend/Dockerfile.full -t kakasha-backend:full backend/
+# Skip the Lean download during image builds (for example on slow
+# networks); core Lean proofs then report unavailable, everything else works:
+#   docker build -f backend/Dockerfile.full --build-arg INSTALL_LEAN=false -t kakasha-backend:full backend/
+#
+# Run with the full compose override:
+#   docker compose -f docker-compose.yml -f docker-compose.full.yml up --build
+#
+# Deploy to a container host (Fly.io example):
+#   fly launch --dockerfile backend/Dockerfile.full --name kakasha-api
+#   fly secrets set DATABASE_URL=... AUTH_SECRET=... CORS_ORIGINS=https://kakasha.utachi.website
+#   fly deploy
+# Then point the frontend at it (NEXT_PUBLIC_API_URL) and redeploy the frontend.
+FROM python:3.12-slim-bookworm
+
+ARG INSTALL_LEAN=true
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      pari-gp \
+      gap \
+      tesseract-ocr \
+      ca-certificates \
+      curl \
+      zstd \
+ && rm -rf /var/lib/apt/lists/*
+
+# Lean 4 toolchain (elan). The adapter finds the real binary at
+# ~/.elan/toolchains/*/bin/lean; the elan shim in ~/.elan/bin is ignored.
+RUN if [ "$INSTALL_LEAN" = "true" ]; then \
+      curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+        | sh -s -- -y --default-toolchain leanprover/lean4:v4.14.0; \
+      /root/.elan/toolchains/leanprover--lean4---v4.14.0/bin/lean --version; \
+    fi
+
+WORKDIR /app
+COPY pyproject.toml ./
+COPY app ./app
+COPY api ./api
+RUN python3 -m venv /opt/venv \
+ && /opt/venv/bin/pip install --no-cache-dir .
+
+ENV PATH="/opt/venv/bin:/root/.elan/bin:${PATH}"
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
+  CMD python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
