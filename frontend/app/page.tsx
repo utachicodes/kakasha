@@ -5,7 +5,7 @@ import katex from "katex";
 import MathEditor, { MathEditorHandle } from "@/components/MathEditor";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-const USER_ID = "kakasha-user";
+const DEFAULT_UID = "kakasha-user";
 
 type Step = {
   title: string;
@@ -121,6 +121,9 @@ type Example = {
   matrixOp?: string;
   limitPoint?: string;
   seriesTerms?: number;
+  graphOp?: string;
+  graphSource?: number;
+  graphTarget?: number;
 };
 
 const EXAMPLES: Example[] = [
@@ -132,6 +135,9 @@ const EXAMPLES: Example[] = [
   { title: "Summation", desc: "Σ k from 1 to n", latex: "\\sum_{k=1}^{n} k", plain: "k", operation: "summation", variable: "k", lower: "1", upper: "n" },
   { title: "Differential equation", desc: "dy/dx = 2xy, verified by substitution", latex: "", plain: "2*x*y", operation: "ode", odeRhs: "2*x*y", odeDependent: "y" },
   { title: "Taylor series", desc: "sin(x) around 0, with error evidence", latex: "\\sin(x)", plain: "sin(x)", operation: "series_expand", limitPoint: "0", seriesTerms: 6 },
+  { title: "Laplace transform", desc: "exp(−2x) → 1/(s+2), round-trip verified", latex: "\\exp(-2x)", plain: "exp(-2*x)", operation: "laplace" },
+  { title: "Optimization", desc: "Critical points of x³ − 3x, classified", latex: "x^{3}-3x", plain: "x**3-3*x", operation: "optimize" },
+  { title: "Shortest path", desc: "Graph: cheapest route 0 → 2", latex: "", plain: "", operation: "graph", matrixRows: "0,2,5\n2,0,1\n5,1,0", graphOp: "shortest", graphSource: 0, graphTarget: 2 },
 ];
 
 type Stats = { solves: number; exactSolves: number; checksOk: number; exams: number; examAces: number; plots: number; proves: number; research: number };
@@ -156,6 +162,50 @@ function masteryLevel(score: number, attempts: number): string {
   if (score >= 0.7) return "Familiar";
   return "Attempted";
 }
+
+type Lang = "en" | "fr" | "ar";
+
+const LANGS: Lang[] = ["en", "fr", "ar"];
+
+const STRINGS: Record<string, Record<Lang, string>> = {
+  "mode.solve": { en: "Solve", fr: "Résoudre", ar: "حل" },
+  "mode.learn": { en: "Learn", fr: "Apprendre", ar: "تعلّم" },
+  "mode.check": { en: "Check my work", fr: "Vérifier mon travail", ar: "تحقق من عملي" },
+  "mode.explore": { en: "Explore", fr: "Explorer", ar: "استكشف" },
+  "mode.exam": { en: "Exam", fr: "Examen", ar: "امتحان" },
+  "mode.prove": { en: "Prove", fr: "Démontrer", ar: "برهن" },
+  "mode.research": { en: "Research", fr: "Recherche", ar: "بحث" },
+  "desc.solve": { en: "Exact and numeric solving with a checked derivation for every result.", fr: "Résolution exacte et numérique avec une dérivation vérifiée pour chaque résultat.", ar: "حل دقيق وعددي مع اشتقاق موثّق لكل نتيجة." },
+  "desc.learn": { en: "The same derivation revealed step by step, with the rule named at each step.", fr: "La même dérivation révélée étape par étape, avec la règle nommée à chaque étape.", ar: "نفس الاشتقاق يُكشف خطوة بخطوة مع تسمية القاعدة في كل خطوة." },
+  "desc.check": { en: "Submit your steps and get the first incorrect transformation identified.", fr: "Soumettez vos étapes et recevez la première transformation incorrecte identifiée.", ar: "أرسل خطواتك واحصل على أول تحويل خاطئ محدّد." },
+  "desc.explore": { en: "Sample an expression over an interval and inspect its graph.", fr: "Échantillonnez une expression sur un intervalle et inspectez son graphe.", ar: "عاين دالة على مجال وافحص رسمها البياني." },
+  "desc.exam": { en: "Generated questions whose answer keys are computed by the engine before you see them.", fr: "Des questions générées dont les clés sont calculées par le moteur avant affichage.", ar: "أسئلة مُولّدة مفاتيحها محسوبة بالمحرك قبل عرضها." },
+  "desc.prove": { en: "Candidate Lean 4 proofs. Verified only when the Lean kernel accepts them.", fr: "Preuves candidates en Lean 4. Vérifiées uniquement si le noyau Lean les accepte.", ar: "مسودات برهان Lean 4. موثّقة فقط إذا قبلها نواة Lean." },
+  "desc.research": { en: "Computational experiments, always labelled as observations rather than proofs.", fr: "Expériences informatiques, toujours étiquetées comme observations et non comme preuves.", ar: "تجارب حاسوبية موسومة دائمًا كملاحظات لا كبراهين." },
+  solveBtn: { en: "Solve", fr: "Résoudre", ar: "حل" },
+  checkBtn: { en: "Check my work", fr: "Vérifier", ar: "تحقق" },
+  plotBtn: { en: "Plot samples", fr: "Tracer", ar: "ارسم" },
+  shareBtn: { en: "Share this problem", fr: "Partager ce problème", ar: "شارك هذه المسألة" },
+  practiceBtn: { en: "Practice similar problems", fr: "Problèmes similaires", ar: "تدرب على مسائل مشابهة" },
+  useResultBtn: { en: "Use result as a new problem", fr: "Utiliser le résultat", ar: "استخدم النتيجة كمسألة جديدة" },
+  engines: { en: "Engines", fr: "Moteurs", ar: "المحركات" },
+  curriculum: { en: "Curriculum", fr: "Programme", ar: "المنهج" },
+  yourProgress: { en: "Your progress", fr: "Votre progression", ar: "تقدّمك" },
+  todaysChallenge: { en: "Today's challenge", fr: "Défi du jour", ar: "تحدي اليوم" },
+  dueReview: { en: "Due for review", fr: "À réviser", ar: "للمراجعة" },
+  account: { en: "Account", fr: "Compte", ar: "الحساب" },
+  signIn: { en: "Sign in", fr: "Se connecter", ar: "تسجيل الدخول" },
+  createAccount: { en: "Create account", fr: "Créer un compte", ar: "إنشاء حساب" },
+  signOut: { en: "Sign out", fr: "Se déconnecter", ar: "تسجيل الخروج" },
+  email: { en: "Email", fr: "E-mail", ar: "البريد الإلكتروني" },
+  password: { en: "Password", fr: "Mot de passe", ar: "كلمة المرور" },
+  playgrounds: { en: "Playgrounds", fr: "Espaces d'exploration", ar: "ملاعب تفاعلية" },
+  tryExample: { en: "Try an example (solves immediately)", fr: "Essayez un exemple (résolu immédiatement)", ar: "جرّب مثالًا (يُحل فورًا)" },
+  derivation: { en: "Derivation", fr: "Dérivation", ar: "الاشتقاق" },
+  result: { en: "Result", fr: "Résultat", ar: "النتيجة" },
+  graph: { en: "Graph", fr: "Graphe", ar: "الرسم البياني" },
+  photoBtn: { en: "Upload photo or PDF", fr: "Importer une photo ou un PDF", ar: "ارفع صورة أو PDF" },
+};
 
 function Tex({ latex, block = false }: { latex: string; block?: boolean }) {
   const html = useMemo(() => {
@@ -191,10 +241,10 @@ function badgeLabel(status: string) {
   }
 }
 
-async function postJson(path: string, body: unknown) {
+async function postJson(path: string, body: unknown, extraHeaders: Record<string, string> = {}) {
   const res = await fetch(`${API}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...extraHeaders },
     body: JSON.stringify(body),
   });
   const data = await res.json();
@@ -446,6 +496,216 @@ function MatrixWidget() {
   );
 }
 
+function EigenHuntWidget() {
+  const [a, setA] = useState(2);
+  const [b, setB] = useState(1);
+  const [c, setC] = useState(0);
+  const [d, setD] = useState(3);
+  const [angle, setAngle] = useState(35);
+  const th = (angle * Math.PI) / 180;
+  const vx = Math.cos(th), vy = Math.sin(th);
+  const avx = a * vx + b * vy, avy = c * vx + d * vy;
+  const cross = vx * avy - vy * avx;
+  const stretch = Math.hypot(avx, avy);
+  const collinear = Math.abs(cross) < 1e-6 * Math.max(1, stretch);
+  const lambda = vx * avx + vy * avy;
+  const tr = a + d, det = a * d - b * c;
+  const disc = tr * tr - 4 * det;
+  const W = 640, H = 300, cx = 320, cy = 150, R = 105;
+  const P = (x: number, y: number) => ({ x: cx + x * R, y: cy - y * R });
+  const vEnd = P(vx, vy), avEnd = P(avx, avy);
+  const slider = (label: string, val: number, set: (v: number) => void, min = -2, max = 3, step = 0.25) => (
+    <label className="field"><span>{label} = {val.toFixed(2)}</span><input type="range" min={min} max={max} step={step} value={val} onChange={(e) => set(Number(e.target.value))} /></label>
+  );
+  return (
+    <div>
+      <div className="row">{slider("a", a, setA)}{slider("b", b, setB)}{slider("c", c, setC)}{slider("d", d, setD)}</div>
+      <label className="field"><span>Direction angle = {angle}°</span><input type="range" min={0} max={179} step={1} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Eigenvector hunt" style={{ width: "100%", height: "auto", border: "1px solid var(--line)", borderRadius: 10 }}>
+        <circle cx={cx} cy={cy} r={R} fill="none" stroke="var(--line-strong)" strokeDasharray="4 4" />
+        <line x1={cx - R} y1={cy} x2={cx + R} y2={cy} stroke="var(--line)" />
+        <line x1={cx} y1={cy - R} x2={cx} y2={cy + R} stroke="var(--line)" />
+        <line x1={cx} y1={cy} x2={vEnd.x} y2={vEnd.y} stroke="var(--gold)" strokeWidth={3.5} />
+        <circle cx={vEnd.x} cy={vEnd.y} r={6} fill="var(--gold)" />
+        <line x1={cx} y1={cy} x2={avEnd.x} y2={avEnd.y} stroke={collinear ? "var(--ok)" : "var(--accent)"} strokeWidth={collinear ? 4.5 : 3} />
+        <circle cx={avEnd.x} cy={avEnd.y} r={6} fill={collinear ? "var(--ok)" : "var(--accent)"} />
+        <text x={vEnd.x + 8} y={vEnd.y - 6} fontSize={14} fill="var(--gold)">v</text>
+        <text x={avEnd.x + 8} y={avEnd.y + 16} fontSize={14} fill={collinear ? "var(--ok)" : "var(--accent)"}>Av</text>
+      </svg>
+      <p className="trace-readout">
+        {collinear
+          ? `Eigenvector found: Av = λv with λ = ${lambda.toFixed(3)}. The image stayed on the same line.`
+          : `Not an eigenvector here: Av points off the line of v (stretch ×${stretch.toFixed(2)}). Rotate the angle until gold and blue align.`}
+        {" "}Eigenvalues of the matrix: {disc >= 0
+          ? `${((tr + Math.sqrt(disc)) / 2).toFixed(3)}, ${((tr - Math.sqrt(disc)) / 2).toFixed(3)}`
+          : "none real (rotation-like matrix)"}
+      </p>
+    </div>
+  );
+}
+
+function TangentWidget() {
+  const presets = [
+    { label: "x²", f: (x: number) => x * x, fp: (x: number) => 2 * x },
+    { label: "sin(x)", f: (x: number) => Math.sin(x), fp: (x: number) => Math.cos(x) },
+    { label: "eˣ", f: (x: number) => Math.exp(x), fp: (x: number) => Math.exp(x) },
+    { label: "x³", f: (x: number) => x ** 3, fp: (x: number) => 3 * x * x },
+  ];
+  const [idx, setIdx] = useState(0);
+  const [x0, setX0] = useState(1.2);
+  const p = presets[idx];
+  const lo = -3, hi = 3;
+  const W = 640, H = 300, pad = 34;
+  let maxAbs = 0.1;
+  for (let i = 0; i <= 60; i++) maxAbs = Math.max(maxAbs, Math.abs(p.f(lo + ((hi - lo) * i) / 60)));
+  const sx = (x: number) => pad + ((x - lo) / (hi - lo)) * (W - 2 * pad);
+  const sy = (y: number) => H / 2 - (y / (maxAbs * 1.25)) * (H / 2 - pad);
+  const curve = Array.from({ length: 121 }, (_, i) => {
+    const x = lo + ((hi - lo) * i) / 120;
+    return `${i === 0 ? "M" : "L"}${sx(x).toFixed(1)},${sy(p.f(x)).toFixed(1)}`;
+  }).join(" ");
+  const slope = p.fp(x0);
+  const y0 = p.f(x0);
+  function onPointer(e: React.PointerEvent<SVGSVGElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = (e.clientX - rect.left) / rect.width;
+    setX0(Math.max(lo, Math.min(hi, lo + ratio * (hi - lo))));
+  }
+  return (
+    <div>
+      <div className="chips">
+        {presets.map((pr, i) => <button key={pr.label} className="chip" aria-pressed={idx === i} onClick={() => setIdx(i)}>{pr.label}</button>)}
+      </div>
+      <label className="field"><span>Point x₀ = {x0.toFixed(2)} (or drag on the curve)</span><input type="range" min={lo} max={hi} step={0.05} value={x0} onChange={(e) => setX0(Number(e.target.value))} /></label>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Tangent line at a point" onPointerMove={onPointer}
+        style={{ width: "100%", height: "auto", border: "1px solid var(--line)", borderRadius: 10, touchAction: "none", cursor: "grab" }}>
+        <line x1={pad} y1={sy(0)} x2={W - pad} y2={sy(0)} stroke="var(--line-strong)" />
+        <line x1={sx(0)} y1={pad} x2={sx(0)} y2={H - pad} stroke="var(--line)" />
+        <path d={curve} fill="none" stroke="var(--accent)" strokeWidth={2.5} />
+        <line x1={sx(x0 - 1.1)} y1={sy(y0 - slope * 1.1)} x2={sx(x0 + 1.1)} y2={sy(y0 + slope * 1.1)} stroke="var(--gold)" strokeWidth={2.5} strokeDasharray="6 4" />
+        <circle cx={sx(x0)} cy={sy(y0)} r={6} fill="var(--gold)" stroke="var(--panel)" strokeWidth={2} />
+      </svg>
+      <p className="trace-readout">At x₀ = {x0.toFixed(2)}: f(x₀) = {y0.toFixed(3)}, slope f′(x₀) = {slope.toFixed(3)}. The dashed line is tangent there.</p>
+    </div>
+  );
+}
+
+function TaylorWidget() {
+  const presets = [
+    {
+      label: "sin(x)", f: (x: number) => Math.sin(x),
+      partial: (x: number, n: number) => { let s = 0, fact = 1; for (let k = 0; k <= n; k++) { fact = 1; for (let m = 2; m <= 2 * k + 1; m++) fact *= m; s += ((-1) ** k) * x ** (2 * k + 1) / fact; } return s; },
+    },
+    {
+      label: "eˣ", f: (x: number) => Math.exp(x),
+      partial: (x: number, n: number) => { let s = 0, fact = 1, pow = 1; for (let k = 0; k <= n; k++) { if (k > 0) { fact *= k; pow *= x; } s += pow / fact; } return s; },
+    },
+    {
+      label: "1/(1−x)", f: (x: number) => 1 / (1 - x),
+      partial: (x: number, n: number) => { let s = 0, pow = 1; for (let k = 0; k <= n; k++) { s += pow; pow *= x; } return s; },
+    },
+  ];
+  const [idx, setIdx] = useState(0);
+  const [terms, setTerms] = useState(3);
+  const p = presets[idx];
+  const lo = -1.5, hi = 1.5;
+  const W = 640, H = 300, pad = 34;
+  let maxAbs = 0.5;
+  for (let i = 0; i <= 80; i++) {
+    const x = lo + ((hi - lo) * i) / 80;
+    if (Math.abs(p.f(x)) < 20) maxAbs = Math.max(maxAbs, Math.abs(p.f(x)));
+    if (Math.abs(p.partial(x, terms)) < 20) maxAbs = Math.max(maxAbs, Math.abs(p.partial(x, terms)));
+  }
+  const sx = (x: number) => pad + ((x - lo) / (hi - lo)) * (W - 2 * pad);
+  const sy = (y: number) => H / 2 - (y / (maxAbs * 1.15)) * (H / 2 - pad);
+  const pathFor = (fn: (x: number) => number) => Array.from({ length: 121 }, (_, i) => {
+    const x = lo + ((hi - lo) * i) / 120;
+    const y = fn(x);
+    const clamped = Math.max(-maxAbs * 1.3, Math.min(maxAbs * 1.3, y));
+    return `${i === 0 ? "M" : "L"}${sx(x).toFixed(1)},${sy(clamped).toFixed(1)}`;
+  }).join(" ");
+  const errAt1 = Math.abs(p.f(1) - p.partial(1, terms));
+  return (
+    <div>
+      <div className="chips">
+        {presets.map((pr, i) => <button key={pr.label} className="chip" aria-pressed={idx === i} onClick={() => setIdx(i)}>{pr.label}</button>)}
+      </div>
+      <label className="field"><span>Highest term degree index n = {terms} (terms 0..n)</span><input type="range" min={0} max={9} step={1} value={terms} onChange={(e) => setTerms(Number(e.target.value))} /></label>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Taylor partial sums converging" style={{ width: "100%", height: "auto", border: "1px solid var(--line)", borderRadius: 10 }}>
+        <line x1={pad} y1={sy(0)} x2={W - pad} y2={sy(0)} stroke="var(--line-strong)" />
+        <line x1={sx(0)} y1={pad} x2={sx(0)} y2={H - pad} stroke="var(--line)" />
+        <path d={pathFor(p.f)} fill="none" stroke="var(--bad)" strokeWidth={2.5} />
+        <path d={pathFor((x) => p.partial(x, terms))} fill="none" stroke="var(--accent)" strokeWidth={2.5} />
+      </svg>
+      <p className="trace-readout">Red: f(x). Blue: partial sum. Error at x = 1: {errAt1.toFixed(5)}. More terms hug the curve longer near 0; 1/(1−x) breaks down at x = 1.</p>
+    </div>
+  );
+}
+
+function SurfaceWidget() {
+  const presets = [
+    { label: "Saddle x² − y²", f: (x: number, y: number) => (x * x - y * y) / 2 },
+    { label: "Bowl x² + y²", f: (x: number, y: number) => (x * x + y * y) / 3 },
+    { label: "Wave sin(x)cos(y)", f: (x: number, y: number) => Math.sin(x * 1.6) * Math.cos(y * 1.6) * 1.4 },
+    { label: "Gaussian hill", f: (x: number, y: number) => Math.exp(-(x * x + y * y)) * 2 },
+  ];
+  const [idx, setIdx] = useState(2);
+  const [az, setAz] = useState(35);
+  const [el, setEl] = useState(35);
+  const p = presets[idx];
+  const azR = (az * Math.PI) / 180, elR = (el * Math.PI) / 180;
+  const N = 12, lim = 2;
+  const proj = (x: number, y: number, z: number) => {
+    const x1 = x * Math.cos(azR) - y * Math.sin(azR);
+    const y1 = x * Math.sin(azR) + y * Math.cos(azR);
+    const y2 = y1 * Math.cos(elR) - z * Math.sin(elR);
+    const depth = y1 * Math.sin(elR) + z * Math.cos(elR);
+    return { X: 320 + x1 * 62, Y: 165 - y2 * 62, depth, z };
+  };
+  const faces: { pts: string; depth: number; z: number }[] = [];
+  let minZ = Infinity, maxZ = -Infinity;
+  const grid: { X: number; Y: number; depth: number; z: number }[][] = [];
+  for (let i = 0; i <= N; i++) {
+    grid.push([]);
+    for (let j = 0; j <= N; j++) {
+      const x = -lim + (2 * lim * i) / N;
+      const y = -lim + (2 * lim * j) / N;
+      const z = p.f(x, y);
+      minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+      grid[i].push(proj(x, y, z));
+    }
+  }
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {
+      const quad = [grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]];
+      faces.push({
+        pts: quad.map((q) => `${q.X.toFixed(1)},${q.Y.toFixed(1)}`).join(" "),
+        depth: quad.reduce((s, q) => s + q.depth, 0) / 4,
+        z: quad.reduce((s, q) => s + q.z, 0) / 4,
+      });
+    }
+  }
+  faces.sort((a, b2) => a.depth - b2.depth);
+  return (
+    <div>
+      <div className="chips">
+        {presets.map((pr, i) => <button key={pr.label} className="chip" aria-pressed={idx === i} onClick={() => setIdx(i)}>{pr.label}</button>)}
+      </div>
+      <div className="row">
+        <label className="field"><span>Azimuth = {az}°</span><input type="range" min={0} max={360} step={1} value={az} onChange={(e) => setAz(Number(e.target.value))} /></label>
+        <label className="field"><span>Elevation = {el}°</span><input type="range" min={5} max={85} step={1} value={el} onChange={(e) => setEl(Number(e.target.value))} /></label>
+      </div>
+      <svg viewBox="0 0 640 330" role="img" aria-label="Rotatable 3D surface mesh" style={{ width: "100%", height: "auto", border: "1px solid var(--line)", borderRadius: 10 }}>
+        {faces.map((fc, i) => {
+          const t = maxZ === minZ ? 0.5 : (fc.z - minZ) / (maxZ - minZ);
+          return <polygon key={i} points={fc.pts} fill="var(--accent)" opacity={0.25 + 0.65 * t} stroke="var(--panel)" strokeWidth={0.6} />;
+        })}
+      </svg>
+      <p className="muted">A projected mesh (no 3D library): rotate to inspect the surface from any side. Colour depth follows height.</p>
+    </div>
+  );
+}
+
 export default function Home() {
   const [mode, setMode] = useState<Mode>("solve");
   const [source, setSource] = useState<"math" | "plain">("math");
@@ -514,7 +774,7 @@ export default function Home() {
   const [predictPending, setPredictPending] = useState(false);
   const [predictWrong, setPredictWrong] = useState<string[]>([]);
   const [solvePoints, setSolvePoints] = useState<{ x: number; y: number }[]>([]);
-  const [exploreTab, setExploreTab] = useState<"expression" | "riemann" | "modular" | "binomial" | "matrix">("expression");
+  const [exploreTab, setExploreTab] = useState<"expression" | "riemann" | "modular" | "binomial" | "matrix" | "eigen" | "tangent" | "taylor" | "surface">("expression");
   const [seriesTerms, setSeriesTerms] = useState(6);
   const [daily, setDaily] = useState<any>(null);
   const [recent, setRecent] = useState<string[]>(() => loadJSON<string[]>("kakasha-recent", []));
@@ -522,6 +782,117 @@ export default function Home() {
   const [stats, setStats] = useState<Stats>(() =>
     loadJSON<Stats>("kakasha-stats", { solves: 0, exactSolves: 0, checksOk: 0, exams: 0, examAces: 0, plots: 0, proves: 0, research: 0 })
   );
+
+  const [uid, setUid] = useState<string>(() => loadJSON<string>("kakasha-uid", DEFAULT_UID));
+  const [token, setToken] = useState<string>(() => loadJSON<string>("kakasha-token", ""));
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [lang, setLang] = useState<Lang>(() => loadJSON<Lang>("kakasha-lang", "en"));
+  const [shareUrl, setShareUrl] = useState("");
+  const [shareNotice, setShareNotice] = useState("");
+  const [reviewDue, setReviewDue] = useState<any[]>([]);
+  const [graphKind, setGraphKind] = useState("shortest");
+  const [graphSource, setGraphSource] = useState(0);
+  const [graphTarget, setGraphTarget] = useState(2);
+  const [statsDist, setStatsDist] = useState("normal");
+  const [statsKind, setStatsKind] = useState("pdf");
+  const [statsX, setStatsX] = useState("0");
+  const [statsMu, setStatsMu] = useState("0");
+  const [statsSigma, setStatsSigma] = useState("1");
+  const [statsN, setStatsN] = useState("10");
+  const [statsP, setStatsP] = useState("1/3");
+  const [statsLam, setStatsLam] = useState("3");
+  const [statsRate, setStatsRate] = useState("1");
+  const [statsResult, setStatsResult] = useState<any>(null);
+  const [ocrNotice, setOcrNotice] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  function t(key: string): string {
+    return STRINGS[key]?.[lang] || STRINGS[key]?.en || key;
+  }
+
+  function authHeaders(): Record<string, string> {
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  }
+
+  async function refreshProgress(forUid?: string, forToken?: string) {
+    const useUid = forUid ?? uid;
+    const headers: Record<string, string> = (forToken ?? token) ? { Authorization: `Bearer ${forToken ?? token}` } : {};
+    fetch(`${API}/api/mastery/${useUid}`, { headers }).then((r) => r.json()).then(setMastery).catch(() => {});
+    fetch(`${API}/api/review-queue/${useUid}`, { headers })
+      .then((r) => r.json())
+      .then((d) => setReviewDue(d.due || []))
+      .catch(() => {});
+  }
+
+  async function runAuth(mode: "login" | "signup") {
+    setError(""); setAuthBusy(true);
+    try {
+      const data = await postJson(`/api/auth/${mode}`, { email: authEmail, password: authPassword });
+      setToken(data.token);
+      setUid(data.user_id);
+      saveJSON("kakasha-token", data.token);
+      saveJSON("kakasha-uid", data.user_id);
+      setAuthPassword("");
+      await refreshProgress(data.user_id, data.token);
+    } catch (e: any) {
+      setError(e.message);
+    } finally { setAuthBusy(false); }
+  }
+
+  function logout() {
+    setToken("");
+    setUid(DEFAULT_UID);
+    saveJSON("kakasha-token", "");
+    saveJSON("kakasha-uid", DEFAULT_UID);
+    refreshProgress(DEFAULT_UID, "");
+  }
+
+  async function shareProblem() {
+    setError("");
+    try {
+      const payload: any = {
+        expression: source === "plain" ? plainExpression : (converted?.expression || plainExpression),
+        latex: source === "math" ? latex : "",
+        operation, variable,
+      };
+      const data = await postJson("/api/share", { payload }, authHeaders());
+      const url = `${window.location.origin}${window.location.pathname}#share=${data.code}`;
+      setShareUrl(url);
+      try { await navigator.clipboard.writeText(url); } catch { /* clipboard unavailable; link shown below */ }
+    } catch (e: any) {
+      setError(e.message);
+    }
+  }
+
+  async function runStats() {
+    setError(""); setBusy(true); setStatsResult(null);
+    try {
+      const params: any = statsDist === "normal" ? { mu: statsMu, sigma: statsSigma }
+        : statsDist === "binomial" ? { n: Number(statsN), p: statsP }
+        : statsDist === "poisson" ? { lam: statsLam }
+        : { rate: statsRate };
+      const data = await postJson("/api/stats", { distribution: statsDist, kind: statsKind, params, x: statsX }, authHeaders());
+      setStatsResult(data);
+    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+  }
+
+  async function handleOcrFile(file: File) {
+    setError(""); setOcrNotice("");
+    const form = new FormData();
+    form.append("file", file);
+    try {
+      const res = await fetch(`${API}/api/ocr`, { method: "POST", body: form, headers: authHeaders() });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `OCR failed (${res.status})`);
+      setSource("plain");
+      setPlainExpression(data.text);
+      setOcrNotice(`Loaded ${data.kind} draft via ${data.engine}. Check and edit it below before solving; OCR often mistakes mathematical notation.`);
+    } catch (e: any) {
+      setError(e.message);
+    }
+  }
 
   function markActive() {
     const today = new Date().toISOString().slice(0, 10);
@@ -551,6 +922,12 @@ export default function Home() {
     document.documentElement.dataset.theme = initial;
   }, []);
 
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+    saveJSON("kakasha-lang", lang);
+  }, [lang]);
+
   function toggleTheme() {
     const next = theme === "dark" ? "light" : "dark";
     setTheme(next);
@@ -562,14 +939,29 @@ export default function Home() {
     fetch(`${API}/health`).then((r) => { if (r.ok) setBackendUp(true); }).catch(() => setBackendUp(false));
     fetch(`${API}/api/curriculum`).then((r) => r.json()).then((d) => setCurriculum(d.topics || [])).catch(() => {});
     fetch(`${API}/api/capabilities`).then((r) => r.json()).then((d) => setCapabilities(d.engines || [])).catch(() => {});
-    fetch(`${API}/api/mastery/${USER_ID}`).then((r) => r.json()).then(setMastery).catch(() => {});
+    refreshProgress();
     fetch(`${API}/api/prove/catalog`).then((r) => r.json()).then((d) => setTheorems(d.theorems || [])).catch(() => {});
     fetch(`${API}/api/daily-challenge`).then((r) => r.json()).then(setDaily).catch(() => {});
     try {
-      const m = window.location.hash.match(/expr=([^&]+)/);
-      if (m) {
-        setPlainExpression(decodeURIComponent(m[1]));
-        setSource("plain");
+      const shareMatch = window.location.hash.match(/share=([A-Za-z0-9_-]+)/);
+      if (shareMatch) {
+        fetch(`${API}/api/share/${shareMatch[1]}`)
+          .then((r) => r.json())
+          .then((d) => {
+            const p = d.payload || {};
+            if (p.operation) setOperation(p.operation);
+            if (p.variable) setVariable(p.variable);
+            if (p.latex) { setSource("math"); setLatex(p.latex); }
+            if (p.expression) { setPlainExpression(p.expression); if (!p.latex) setSource("plain"); }
+            setShareNotice("Loaded a shared problem. Press Solve when ready.");
+          })
+          .catch(() => setShareNotice("This share link could not be loaded."));
+      } else {
+        const m = window.location.hash.match(/expr=([^&]+)/);
+        if (m) {
+          setPlainExpression(decodeURIComponent(m[1]));
+          setSource("plain");
+        }
       }
     } catch { /* malformed hash */ }
   }, []);
@@ -645,12 +1037,17 @@ export default function Home() {
     const vr: string = opts.variable ?? variable;
     try {
       const body: any = {
-        user_id: USER_ID, variable: vr, operation: op,
+        user_id: uid, variable: vr, operation: op,
         limit_point: opts.limitPoint ?? limitPoint,
         lower: opts.lower ?? lower, upper: opts.upper ?? upper,
         series_terms: opts.seriesTerms ?? seriesTerms,
       };
-      if (op === "matrix") {
+      if (op === "graph") {
+        body.matrix = opts.matrixRows ? parseMatrix(opts.matrixRows) : parseMatrix(matrixText);
+        body.matrix_operation = opts.graphOp ?? graphKind;
+        body.graph_source = opts.graphSource ?? graphSource;
+        body.graph_target = opts.graphTarget ?? graphTarget;
+      } else if (op === "matrix") {
         body.matrix = opts.matrixRows ? parseMatrix(opts.matrixRows) : parseMatrix(matrixText);
         body.matrix_operation = opts.matrixOp ?? matrixOp;
       } else if (op === "ode") {
@@ -665,7 +1062,7 @@ export default function Home() {
       } else {
         body.expression = pl;
       }
-      const data = await postJson("/api/solve", body);
+      const data = await postJson("/api/solve", body, authHeaders());
       setSolution(data);
       const total = data.steps ? data.steps.length : 0;
       setStepIndex(mode === "learn" ? Math.min(1, total) : total);
@@ -680,7 +1077,7 @@ export default function Home() {
         });
         try { window.history.replaceState(null, "", `#expr=${encodeURIComponent(pl)}`); } catch { /* noop */ }
       }
-      if (op !== "matrix") {
+      if (op !== "matrix" && op !== "graph") {
         try {
           const exprForGraph = src === "plain" ? pl : currentExpression() || pl;
           if (exprForGraph) {
@@ -704,6 +1101,9 @@ export default function Home() {
     if (ex.upper) setUpper(ex.upper);
     if (ex.limitPoint) setLimitPoint(ex.limitPoint);
     if (ex.seriesTerms) setSeriesTerms(ex.seriesTerms);
+    if (ex.graphOp) setGraphKind(ex.graphOp);
+    if (ex.graphSource !== undefined) setGraphSource(ex.graphSource);
+    if (ex.graphTarget !== undefined) setGraphTarget(ex.graphTarget);
     if (ex.odeRhs) setOdeRhs(ex.odeRhs);
     if (ex.odeDependent) setOdeDependent(ex.odeDependent);
     if (ex.variable) setVariable(ex.variable); else setVariable("x");
@@ -718,6 +1118,7 @@ export default function Home() {
       lower: ex.lower, upper: ex.upper, limitPoint: ex.limitPoint,
       odeRhs: ex.odeRhs, odeDependent: ex.odeDependent,
       matrixRows: ex.matrixRows, matrixOp: ex.matrixOp, seriesTerms: ex.seriesTerms,
+      graphOp: ex.graphOp, graphSource: ex.graphSource, graphTarget: ex.graphTarget,
     });
   }
 
@@ -736,6 +1137,8 @@ export default function Home() {
       integrate: "calculus-2", integrate_definite: "calculus-2", differentiate: "calculus-1",
       differentiate2: "calculus-1", limit: "calculus-1", matrix: "linear-algebra",
       ode: "calculus-2", series_expand: "calculus-2", summation: "algebra",
+      laplace: "calculus-2", inverse_laplace: "calculus-2", fourier: "calculus-2", inverse_fourier: "calculus-2",
+      optimize: "calculus-1", graph: "linear-algebra",
     };
     const topic = map[solution.operation] || "algebra";
     setExamTopic(topic);
@@ -790,10 +1193,10 @@ export default function Home() {
   async function runGrade() {
     setError(""); setBusy(true);
     try {
-      const data = await postJson("/api/grade", { question_ids: questionIds, answers, user_id: USER_ID });
+      const data = await postJson("/api/grade", { question_ids: questionIds, answers, user_id: uid }, authHeaders());
       setGradeResult(data);
       bumpStats({ exams: 1, examAces: data.percent === 100 ? 1 : 0 }, data.percent > 0);
-      fetch(`${API}/api/mastery/${USER_ID}`).then((r) => r.json()).then(setMastery).catch(() => {});
+      refreshProgress();
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   }
 
@@ -870,7 +1273,7 @@ export default function Home() {
       }).length / supportedTopics.length)
     : 0;
   const activeMode = MODES.find((m) => m.id === mode)!;
-  const showEditor = !(mode === "solve" || mode === "learn") || operation !== "matrix";
+  const showEditor = !(mode === "solve" || mode === "learn") || (operation !== "matrix" && operation !== "graph");
   const needsBounds = operation === "integrate_definite" || operation === "summation";
 
   return (
@@ -886,11 +1289,41 @@ export default function Home() {
             {MODES.map((m, i) => (
               <button key={m.id} className="nav-item" aria-selected={mode === m.id} onClick={() => setMode(m.id)}>
                 <span className="nav-num">{String(i + 1).padStart(2, "0")}</span>
-                {m.label === "check" ? "Check my work" : m.label}
+                {t(`mode.${m.id}`)}
               </button>
             ))}
           </div>
         </nav>
+        <div>
+          <div className="nav-label">Language / Langue / اللغة</div>
+          <div className="chips" style={{ marginBottom: 0 }}>
+            {LANGS.map((l) => (
+              <button key={l} className="chip" aria-pressed={lang === l} onClick={() => setLang(l)}>
+
+                {l === "en" ? "English" : l === "fr" ? "Français" : "العربية"}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="account-box">
+          <div className="nav-label">{t("account")}</div>
+          {token ? (
+            <>
+              <p className="muted" style={{ margin: "0 0 0.5rem" }}>{uid}</p>
+              <button className="secondary" onClick={logout}>{t("signOut")}</button>
+            </>
+          ) : (
+            <>
+              <label className="field"><span>{t("email")}</span><input type="text" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="you@example.com" /></label>
+              <label className="field"><span>{t("password")}</span><input type="password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void runAuth("login"); }} /></label>
+              <div className="row" style={{ gap: "0.5rem" }}>
+                <button className="primary" disabled={authBusy} onClick={() => void runAuth("login")} style={{ flex: "1 1 auto" }}>{t("signIn")}</button>
+                <button className="secondary" disabled={authBusy} onClick={() => void runAuth("signup")} style={{ flex: "1 1 auto" }}>{t("createAccount")}</button>
+              </div>
+              <p className="muted">Signed-in solves, exam attempts and mastery sync to your account instead of this browser alone.</p>
+            </>
+          )}
+        </div>
         <div className="sidebar-foot">
           Answers come from SymPy, exact rational arithmetic, PARI/GP, GAP, or Lean when those engines are
           installed. Nothing is marked verified without an independent check.
@@ -899,8 +1332,8 @@ export default function Home() {
 
       <div className="main">
         <header className="topbar">
-          <h1>{activeMode.label === "check" ? "Check my work" : activeMode.label}</h1>
-          <div className="mode-desc">{activeMode.desc}</div>
+          <h1>{t(`mode.${mode}`)}</h1>
+          <div className="mode-desc">{t(`desc.${mode}`)}</div>
           <span className={backendUp ? "status-dot up" : "status-dot"}>
             {backendUp ? "backend connected" : `backend offline (${API})`}
           </span>
@@ -912,10 +1345,11 @@ export default function Home() {
         <div className="content-grid">
           <div>
             {error && <p className="error panel" role="alert" style={{ padding: "0.8rem 1.1rem" }}>{error}</p>}
+            {shareNotice && <p className="panel evidence" style={{ padding: "0.7rem 1rem" }}>{shareNotice}</p>}
 
             {(mode === "solve" || mode === "learn" || mode === "check" || mode === "explore") && (
               <section className="panel">
-                <h2>{mode === "check" ? "Check my work" : activeMode.label}</h2>
+                <h2>{t(`mode.${mode}`)}</h2>
                 <p className="lede">
                   Type the mathematics in the editor, or tap symbols from the palette to insert fractions, roots,
                   integrals, Greek letters and more. Switch to plain text any time to type expressions like
@@ -924,7 +1358,7 @@ export default function Home() {
 
                 {(mode === "solve" || mode === "learn") && (
                   <div style={{ marginBottom: "1.1rem" }}>
-                    <div className="nav-label">Try an example (solves immediately)</div>
+                    <div className="nav-label">{t("tryExample")}</div>
                     <div className="example-grid">
                       {EXAMPLES.map((ex) => (
                         <button key={ex.title} className="example-card" onClick={() => loadExample(ex)} disabled={busy}>
@@ -962,8 +1396,21 @@ export default function Home() {
                       <button className="secondary" onClick={() => editorRef.current?.toggleVirtualKeyboard()}>
                         On-screen symbol keyboard
                       </button>
+                      <button className="secondary" onClick={() => fileRef.current?.click()}>
+                        {t("photoBtn")}
+                      </button>
+                      <input
+                        ref={fileRef} type="file" accept="image/*,.pdf" hidden
+                        aria-label="Upload a photo or PDF of a problem"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) void handleOcrFile(f);
+                          e.target.value = "";
+                        }}
+                      />
                       <span className="muted">Palette inserts at the cursor in this editor.</span>
                     </div>
+                    {ocrNotice && <p className="evidence" role="status">{ocrNotice}</p>}
 
                     <div className="palette" aria-label="Symbol palette">
                       {PALETTE.map((group) => (
@@ -1036,6 +1483,12 @@ export default function Home() {
                       <option value="limit">Limit</option>
                       <option value="summation">Summation</option>
                       <option value="series_expand">Taylor series expansion</option>
+                      <option value="laplace">Laplace transform</option>
+                      <option value="inverse_laplace">Inverse Laplace transform</option>
+                      <option value="fourier">Fourier transform</option>
+                      <option value="inverse_fourier">Inverse Fourier transform</option>
+                      <option value="optimize">Optimization (critical points)</option>
+                      <option value="graph">Graph (shortest path / spanning tree)</option>
                       <option value="ode">Differential equation dy/dx = ...</option>
                       <option value="matrix">Matrix</option>
                     </select>
@@ -1080,6 +1533,30 @@ export default function Home() {
                   </>
                 )}
 
+                {operation === "graph" && (mode === "solve" || mode === "learn") && (
+                  <>
+                    <label className="field">
+                      <span>Adjacency matrix (one row per line, comma separated; 0 means no edge)</span>
+                      <textarea value={matrixText} onChange={(e) => setMatrixText(e.target.value)} />
+                    </label>
+                    <div className="row">
+                      <label className="field">
+                        <span>Graph task</span>
+                        <select value={graphKind} onChange={(e) => setGraphKind(e.target.value)}>
+                          <option value="shortest">Shortest path</option>
+                          <option value="mst">Minimum spanning tree</option>
+                        </select>
+                      </label>
+                      {graphKind === "shortest" && (
+                        <>
+                          <label className="field"><span>Source node</span><input type="number" value={graphSource} onChange={(e) => setGraphSource(Number(e.target.value))} /></label>
+                          <label className="field"><span>Target node</span><input type="number" value={graphTarget} onChange={(e) => setGraphTarget(Number(e.target.value))} /></label>
+                        </>
+                      )}
+                    </div>
+                  </>
+                )}
+
                 {operation === "matrix" && (mode === "solve" || mode === "learn") && (
                   <>
                     <label className="field">
@@ -1113,11 +1590,11 @@ export default function Home() {
 
                 <div className="row" style={{ alignItems: "center" }}>
                   {mode === "solve" || mode === "learn" ? (
-                    <button className="primary" onClick={runSolve} disabled={busy}>{busy ? "Computing…" : "Solve"}</button>
+                    <button className="primary" onClick={runSolve} disabled={busy}>{busy ? "Computing…" : t("solveBtn")}</button>
                   ) : mode === "check" ? (
-                    <button className="primary" onClick={runCheck} disabled={busy}>{busy ? "Checking…" : "Check my work"}</button>
+                    <button className="primary" onClick={runCheck} disabled={busy}>{busy ? "Checking…" : t("checkBtn")}</button>
                   ) : (
-                    <button className="primary" onClick={runExplore} disabled={busy}>{busy ? "Sampling…" : "Plot samples"}</button>
+                    <button className="primary" onClick={runExplore} disabled={busy}>{busy ? "Sampling…" : t("plotBtn")}</button>
                   )}
                   {mode === "learn" && solution && stepIndex < solution.steps.length && (
                     <button className="secondary" onClick={() => { setPredictPending(true); setPredictWrong([]); }}>Predict the next rule</button>
@@ -1129,7 +1606,7 @@ export default function Home() {
 
             {mode === "explore" && (
               <section className="panel" aria-label="Interactive playgrounds">
-                <h2>Playgrounds</h2>
+                <h2>{t("playgrounds")}</h2>
                 <p className="lede">Four hands-on widgets. Drag the sliders and watch the mathematics change.</p>
                 <div className="chips" role="group" aria-label="Playground choice">
                   {([
@@ -1138,6 +1615,10 @@ export default function Home() {
                     ["modular", "Modular circle"],
                     ["binomial", "Binomial shape"],
                     ["matrix", "Matrix transformation"],
+                    ["eigen", "Eigenvector hunt"],
+                    ["tangent", "Tangent tracer"],
+                    ["taylor", "Taylor convergence"],
+                    ["surface", "3D surface"],
                   ] as const).map(([id, label]) => (
                     <button key={id} className="chip" aria-pressed={exploreTab === id} onClick={() => setExploreTab(id)}>{label}</button>
                   ))}
@@ -1146,13 +1627,17 @@ export default function Home() {
                 {exploreTab === "modular" && <ModularWidget />}
                 {exploreTab === "binomial" && <BinomialWidget />}
                 {exploreTab === "matrix" && <MatrixWidget />}
+                {exploreTab === "eigen" && <EigenHuntWidget />}
+                {exploreTab === "tangent" && <TangentWidget />}
+                {exploreTab === "taylor" && <TaylorWidget />}
+                {exploreTab === "surface" && <SurfaceWidget />}
                 {exploreTab === "expression" && <p className="muted">The graph above traces your expression. Hover it or focus it and use the arrow keys; the gold dashed line is the tangent at the traced point.</p>}
               </section>
             )}
 
             {solution && (mode === "solve" || mode === "learn") && (
               <section className="panel" aria-label="Solution">
-                <h3>Result</h3>
+                <h3>{t("result")}</h3>
                 <div className="result-block"><Tex latex={solution.result_latex} block /></div>
                 <p>
                   <span className={badgeClass(solution.verification_status)}>{badgeLabel(solution.verification_status)}</span>
@@ -1162,17 +1647,23 @@ export default function Home() {
                 {solution.assumptions.map((a) => <p key={a} className="evidence">Assumption: {a}</p>)}
                 <div className="row" style={{ marginBottom: "0.4rem" }}>
                   {solution.result_str && solution.operation !== "matrix" && (
-                    <button className="secondary" onClick={useResultAsProblem}>Use result as a new problem</button>
+                    <button className="secondary" onClick={useResultAsProblem}>{t("useResultBtn")}</button>
                   )}
-                  <button className="secondary" onClick={practiceSimilar} disabled={busy}>Practice similar problems</button>
+                  <button className="secondary" onClick={practiceSimilar} disabled={busy}>{t("practiceBtn")}</button>
+                  <button className="secondary" onClick={() => void shareProblem()} disabled={busy}>{t("shareBtn")}</button>
                 </div>
+                {shareUrl && (
+                  <p className="evidence">
+                    Share link (copied when your browser allows it): <a href={shareUrl}>{shareUrl}</a>
+                  </p>
+                )}
                 {solvePoints.length > 1 && solution.operation !== "matrix" && (
                   <>
-                    <h3>Graph</h3>
+                    <h3>{t("graph")}</h3>
                     <Plot points={solvePoints} />
                   </>
                 )}
-                <h3>Derivation</h3>
+                <h3>{t("derivation")}</h3>
                 {solution.steps.length > 0 && (
                   <div className="scrubber" aria-label="Derivation step controls">
                     <button className="secondary" disabled={stepIndex <= 0} onClick={() => { setStepIndex(Math.max(0, stepIndex - 1)); setPredictPending(false); }}>← Prev</button>
@@ -1387,6 +1878,61 @@ export default function Home() {
                 </section>
 
                 <section className="panel">
+                  <h2>Statistics distributions</h2>
+                  <p className="lede">Exact symbolic pdf/cdf/mean/variance for normal, binomial, Poisson, and exponential distributions, cross-checked with independent float arithmetic.</p>
+                  <div className="row">
+                    <label className="field">
+                      <span>Distribution</span>
+                      <select value={statsDist} onChange={(e) => setStatsDist(e.target.value)}>
+                        <option value="normal">Normal</option>
+                        <option value="binomial">Binomial</option>
+                        <option value="poisson">Poisson</option>
+                        <option value="exponential">Exponential</option>
+                      </select>
+                    </label>
+                    <label className="field">
+                      <span>Quantity</span>
+                      <select value={statsKind} onChange={(e) => setStatsKind(e.target.value)}>
+                        <option value="pdf">pdf</option>
+                        <option value="cdf">cdf</option>
+                        <option value="mean">mean</option>
+                        <option value="variance">variance</option>
+                      </select>
+                    </label>
+                    {(statsKind === "pdf" || statsKind === "cdf") && (
+                      <label className="field"><span>x (exact, e.g. 1/2)</span><input type="text" value={statsX} onChange={(e) => setStatsX(e.target.value)} /></label>
+                    )}
+                  </div>
+                  {statsDist === "normal" && (
+                    <div className="row">
+                      <label className="field"><span>mu</span><input type="text" value={statsMu} onChange={(e) => setStatsMu(e.target.value)} /></label>
+                      <label className="field"><span>sigma</span><input type="text" value={statsSigma} onChange={(e) => setStatsSigma(e.target.value)} /></label>
+                    </div>
+                  )}
+                  {statsDist === "binomial" && (
+                    <div className="row">
+                      <label className="field"><span>n</span><input type="text" value={statsN} onChange={(e) => setStatsN(e.target.value)} /></label>
+                      <label className="field"><span>p (exact, e.g. 1/3)</span><input type="text" value={statsP} onChange={(e) => setStatsP(e.target.value)} /></label>
+                    </div>
+                  )}
+                  {statsDist === "poisson" && (
+                    <label className="field"><span>lambda</span><input type="text" value={statsLam} onChange={(e) => setStatsLam(e.target.value)} /></label>
+                  )}
+                  {statsDist === "exponential" && (
+                    <label className="field"><span>rate</span><input type="text" value={statsRate} onChange={(e) => setStatsRate(e.target.value)} /></label>
+                  )}
+                  <button className="secondary" onClick={() => void runStats()} disabled={busy}>Compute</button>
+                  {statsResult && (
+                    <div style={{ marginTop: "1rem" }}>
+                      <p><Tex latex={statsResult.result_latex} block /></p>
+                      <p><span className={badgeClass(statsResult.verification_status)}>{badgeLabel(statsResult.verification_status)}</span>
+                        {statsResult.numeric !== null && statsResult.numeric !== undefined && <span className="muted"> numeric approximation: {statsResult.numeric}</span>}</p>
+                      <p className="evidence">{statsResult.evidence}</p>
+                    </div>
+                  )}
+                </section>
+
+                <section className="panel">
                   <h2>PARI/GP number theory</h2>
                   <p className="lede">Runs the installed gp binary. Factorizations, primality and discriminants are cross-checked in Python; elliptic curve rank is reported as single-engine output.</p>
                   <div className="row">
@@ -1466,7 +2012,7 @@ export default function Home() {
 
           <aside className="rail">
             <section className="panel" aria-label="Engines">
-              <h3>Engines</h3>
+              <h3>{t("engines")}</h3>
               {capabilities.length === 0 && <p className="muted">Backend not reachable at {API}.</p>}
               {capabilities.map((e: any) => (
                 <div className="engine-row" key={e.name}>
@@ -1477,7 +2023,7 @@ export default function Home() {
             </section>
 
             <section className="panel" aria-label="Curriculum">
-              <h3>Curriculum</h3>
+              <h3>{t("curriculum")}</h3>
               <div className="rail-scroll">
                 {curriculum.map((t: any) => (
                   <div className="curriculum-topic" key={t.id}>
@@ -1491,8 +2037,32 @@ export default function Home() {
               </div>
             </section>
 
+            <section className="panel" aria-label="Due for review">
+              <h3>{t("dueReview")} ({reviewDue.length})</h3>
+              {reviewDue.length === 0 && <p className="muted">Nothing due. Topics come back on a schedule (1, 3, or 7 days by recent score) as fresh generated questions.</p>}
+              {reviewDue.map((d: any) => (
+                <div key={d.topic} className="level-row">
+                  <div className="level-head"><span>{d.topic}</span><span className="muted">{d.reason}</span></div>
+                  {d.question && (
+                    <button
+                      className="secondary"
+                      onClick={() => {
+                        setMode("exam");
+                        setQuestions([d.question]);
+                        setQuestionIds([d.question_id]);
+                        setAnswers({});
+                        setGradeResult(null);
+                      }}
+                    >
+                      Start review question
+                    </button>
+                  )}
+                </div>
+              ))}
+            </section>
+
             <section className="panel" aria-label="Daily challenge">
-              <h3>Today&apos;s challenge</h3>
+              <h3>{t("todaysChallenge")}</h3>
               {daily ? (
                 <>
                   <p className="muted" style={{ marginTop: 0 }}>{daily.date} · {daily.topic} · 3 questions, same set for everyone today.</p>
@@ -1517,7 +2087,7 @@ export default function Home() {
             </section>
 
             <section className="panel" aria-label="Your progress">
-              <h3>Your progress</h3>
+              <h3>{t("yourProgress")}</h3>
               <p className="muted" style={{ marginTop: 0 }}>
                 Course mastery: <strong>{courseMasteryPct}%</strong> of supported topics at Proficient or Verified.
                 Active today counts days with at least one verified solve, correct check, or scored exam.
