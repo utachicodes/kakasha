@@ -86,6 +86,21 @@ def init_db():
                 id {key_type},
                 user_id TEXT, topic TEXT, correct INTEGER, created_at {('DOUBLE PRECISION' if _is_postgres() else 'REAL')})"""
         )
+        ts_type = "DOUBLE PRECISION" if _is_postgres() else "REAL"
+        conn.execute(
+            f"""CREATE TABLE IF NOT EXISTS users (
+                id {key_type},
+                email TEXT UNIQUE, password_hash TEXT, created_at {ts_type})"""
+        )
+        conn.execute(
+            f"""CREATE TABLE IF NOT EXISTS shares (
+                code TEXT PRIMARY KEY, payload_json TEXT, created_at {ts_type})"""
+        )
+        conn.execute(
+            f"""CREATE TABLE IF NOT EXISTS errors (
+                id {key_type},
+                message TEXT, url TEXT, user_id TEXT, created_at {ts_type})"""
+        )
 
 
 def record_solve(user_id, operation, classification, input_text, result_text, status):
@@ -130,3 +145,80 @@ def mastery(user_id: str):
         "recent_solves": history,
         "backend": "postgresql" if _is_postgres() else "sqlite",
     }
+
+
+def create_user(email: str, password_hash: str) -> int:
+    init_db()
+    with _lock, _connect() as conn:
+        if _is_postgres():
+            row = conn.execute(
+                _q("INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?) RETURNING id"),
+                (email, password_hash, time.time()),
+            ).fetchone()
+            return int(row["id"])
+        cur = conn.execute(
+            _q("INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)"),
+            (email, password_hash, time.time()),
+        )
+        return int(cur.lastrowid)
+
+
+def get_user_by_email(email: str):
+    init_db()
+    with _lock, _connect() as conn:
+        rows = _rows(conn.execute(_q("SELECT id, email, password_hash FROM users WHERE email = ?"), (email,)))
+    return rows[0] if rows else None
+
+
+def get_user_by_id(user_id: int):
+    init_db()
+    with _lock, _connect() as conn:
+        rows = _rows(conn.execute(_q("SELECT id, email FROM users WHERE id = ?"), (user_id,)))
+    return rows[0] if rows else None
+
+
+def create_share(code: str, payload_json: str) -> bool:
+    init_db()
+    try:
+        with _lock, _connect() as conn:
+            conn.execute(
+                _q("INSERT INTO shares (code, payload_json, created_at) VALUES (?, ?, ?)"),
+                (code, payload_json, time.time()),
+            )
+        return True
+    except Exception:
+        return False
+
+
+def get_share(code: str):
+    init_db()
+    with _lock, _connect() as conn:
+        rows = _rows(conn.execute(_q("SELECT payload_json, created_at FROM shares WHERE code = ?"), (code,)))
+    return rows[0] if rows else None
+
+
+def record_error(message: str, url: str, user_id: str) -> int:
+    init_db()
+    with _lock, _connect() as conn:
+        if _is_postgres():
+            row = conn.execute(
+                _q("INSERT INTO errors (message, url, user_id, created_at) VALUES (?, ?, ?, ?) RETURNING id"),
+                (message[:1000], url[:500], user_id, time.time()),
+            ).fetchone()
+            return int(row["id"])
+        cur = conn.execute(
+            _q("INSERT INTO errors (message, url, user_id, created_at) VALUES (?, ?, ?, ?)"),
+            (message[:1000], url[:500], user_id, time.time()),
+        )
+        return int(cur.lastrowid)
+
+
+def topic_attempt_stats(user_id: str):
+    init_db()
+    with _lock, _connect() as conn:
+        rows = _rows(conn.execute(
+            _q("SELECT topic, COUNT(*) AS n, SUM(correct) AS c, MAX(created_at) AS last_at"
+               " FROM attempts WHERE user_id = ? GROUP BY topic"),
+            (user_id,),
+        ))
+    return rows
