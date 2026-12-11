@@ -1,0 +1,13 @@
+{
+  "name": "Kakasha - Mathematical Intelligence Workspace",
+  "short_name": "Kakasha",
+  "description": "Solve, learn, verify, explore, prove and test mathematics with checked derivations.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f3efe7",
+  "theme_color": "#0e5a87",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
