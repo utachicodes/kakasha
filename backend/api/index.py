@@ -1,7 +1,9 @@
 """Vercel Python serverless entry point for the Kakasha API.
 
-Vercel serves this ASGI app for every route (see vercel.json rewrites).
-Local development uses uvicorn against app.main:app instead.
+The @vercel/python builder requires the exported ``app`` to be the
+FastAPI instance itself, so this module re-exports it unchanged.
+Prefix stripping for Vercel rewrites lives in a middleware in
+app/main.py. Local development uses uvicorn against app.main:app.
 """
 from app.main import app
 

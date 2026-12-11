@@ -10,6 +10,15 @@ from app.main import app
 client = TestClient(app)
 
 
+def test_vercel_prefixed_path_routes():
+    # Vercel rewrites arrive as /api/index.py/<path>; middleware strips it.
+    r = client.get("/api/index.py/health")
+    assert r.status_code == 200
+    assert r.json()["status"] == "ok"
+    r2 = client.get("/api/index.py/api/capabilities")
+    assert r2.status_code == 200
+
+
 def test_health():
     r = client.get("/health")
     assert r.status_code == 200
