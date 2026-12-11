@@ -765,6 +765,8 @@ export default function Home() {
   const [gapKind, setGapKind] = useState("symmetric");
   const [gapN, setGapN] = useState(5);
   const [gapResult, setGapResult] = useState<any>(null);
+  const [sageOp, setSageOp] = useState("factorint");
+  const [sageResult, setSageResult] = useState<any>(null);
 
   const [curriculum, setCurriculum] = useState<any[]>([]);
   const [capabilities, setCapabilities] = useState<any[]>([]);
@@ -783,11 +785,17 @@ export default function Home() {
     loadJSON<Stats>("kakasha-stats", { solves: 0, exactSolves: 0, checksOk: 0, exams: 0, examAces: 0, plots: 0, proves: 0, research: 0 })
   );
 
-  const [uid, setUid] = useState<string>(() => loadJSON<string>("kakasha-uid", DEFAULT_UID));
-  const [token, setToken] = useState<string>(() => loadJSON<string>("kakasha-token", ""));
-  const [authEmail, setAuthEmail] = useState("");
-  const [authPassword, setAuthPassword] = useState("");
-  const [authBusy, setAuthBusy] = useState(false);
+  // No accounts: identity is an opaque id generated once in this browser
+  // and stored in localStorage. History/attempts group under it server-side.
+  const [uid] = useState<string>(() => {
+    const existing = loadJSON<string>("kakasha-uid", "");
+    if (existing && existing !== DEFAULT_UID && !/^u\d+$/.test(existing)) return existing;
+    const fresh = "browser-" + (typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : Math.random().toString(36).slice(2) + Date.now().toString(36));
+    saveJSON("kakasha-uid", fresh);
+    return fresh;
+  });
   const [lang, setLang] = useState<Lang>(() => loadJSON<Lang>("kakasha-lang", "en"));
   const [shareUrl, setShareUrl] = useState("");
   const [shareNotice, setShareNotice] = useState("");
@@ -813,40 +821,16 @@ export default function Home() {
   }
 
   function authHeaders(): Record<string, string> {
-    return token ? { Authorization: `Bearer ${token}` } : {};
+    return {};
   }
 
-  async function refreshProgress(forUid?: string, forToken?: string) {
+  async function refreshProgress(forUid?: string) {
     const useUid = forUid ?? uid;
-    const headers: Record<string, string> = (forToken ?? token) ? { Authorization: `Bearer ${forToken ?? token}` } : {};
-    fetch(`${API}/api/mastery/${useUid}`, { headers }).then((r) => r.json()).then(setMastery).catch(() => {});
-    fetch(`${API}/api/review-queue/${useUid}`, { headers })
+    fetch(`${API}/api/mastery/${useUid}`).then((r) => r.json()).then(setMastery).catch(() => {});
+    fetch(`${API}/api/review-queue/${useUid}`)
       .then((r) => r.json())
       .then((d) => setReviewDue(d.due || []))
       .catch(() => {});
-  }
-
-  async function runAuth(mode: "login" | "signup") {
-    setError(""); setAuthBusy(true);
-    try {
-      const data = await postJson(`/api/auth/${mode}`, { email: authEmail, password: authPassword });
-      setToken(data.token);
-      setUid(data.user_id);
-      saveJSON("kakasha-token", data.token);
-      saveJSON("kakasha-uid", data.user_id);
-      setAuthPassword("");
-      await refreshProgress(data.user_id, data.token);
-    } catch (e: any) {
-      setError(e.message);
-    } finally { setAuthBusy(false); }
-  }
-
-  function logout() {
-    setToken("");
-    setUid(DEFAULT_UID);
-    saveJSON("kakasha-token", "");
-    saveJSON("kakasha-uid", DEFAULT_UID);
-    refreshProgress(DEFAULT_UID, "");
   }
 
   async function shareProblem() {
@@ -880,10 +864,50 @@ export default function Home() {
 
   async function handleOcrFile(file: File) {
     setError(""); setOcrNotice("");
+    const isImage = file.type.startsWith("image/");
+    if (isImage) {
+      // Browser-side OCR: works on every deployment, including serverless
+      // where no tesseract binary exists. Falls back to /api/ocr below.
+      try {
+        setOcrNotice("Reading image in your browser (first run downloads the OCR engine, about 10MB)…");
+        const { createWorker } = await import("tesseract.js");
+        const worker = await createWorker("eng", 1, {
+          logger: (m: any) => {
+            if (m.status === "recognizing text") setOcrNotice(`Reading image in your browser… ${Math.round((m.progress || 0) * 100)}%`);
+          },
+        });
+        const { data } = await worker.recognize(file);
+        await worker.terminate();
+        const text = (data.text || "").trim();
+        if (!text) throw new Error("Browser OCR found no text in this image. Try a clearer, larger photo.");
+        setSource("plain");
+        setPlainExpression(text);
+        setOcrNotice("Loaded browser OCR draft (tesseract.js). Check and edit it below before solving; OCR often mistakes mathematical notation.");
+        return;
+      } catch (e: any) {
+        setOcrNotice("");
+        // Fall through to the server endpoint (works in local/Docker installs).
+        try {
+          const form = new FormData();
+          form.append("file", file);
+          const res = await fetch(`${API}/api/ocr`, { method: "POST", body: form });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || `OCR failed (${res.status})`);
+          setSource("plain");
+          setPlainExpression(data.text);
+          setOcrNotice(`Loaded ${data.kind} draft via ${data.engine}. Check and edit it below before solving; OCR often mistakes mathematical notation.`);
+          return;
+        } catch (e2: any) {
+          setError(`Browser OCR failed (${e.message}). Server OCR also failed: ${e2.message}`);
+          return;
+        }
+      }
+    }
+    // PDFs: server-side text extraction (works on the deployed API).
     const form = new FormData();
     form.append("file", file);
     try {
-      const res = await fetch(`${API}/api/ocr`, { method: "POST", body: form, headers: authHeaders() });
+      const res = await fetch(`${API}/api/ocr`, { method: "POST", body: form });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || `OCR failed (${res.status})`);
       setSource("plain");
@@ -1231,6 +1255,16 @@ export default function Home() {
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   }
 
+  async function runSage() {
+    setError(""); setBusy(true); setSageResult(null);
+    try {
+      const params: any = sageOp === "ellrank" ? { a: pariA, b: pariB } : { n: Number(pariN) };
+      const res = await postJson("/api/sage", { operation: sageOp, params });
+      setSageResult(res);
+      bumpStats({ research: 1 }, res.verification_status === "exact_symbolic_verified");
+    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+  }
+
   const visibleSteps = solution ? solution.steps.slice(0, stepIndex) : [];
   const predictChoices = (() => {
     if (!solution || stepIndex >= solution.steps.length) return [] as string[];
@@ -1304,25 +1338,6 @@ export default function Home() {
               </button>
             ))}
           </div>
-        </div>
-        <div className="account-box">
-          <div className="nav-label">{t("account")}</div>
-          {token ? (
-            <>
-              <p className="muted" style={{ margin: "0 0 0.5rem" }}>{uid}</p>
-              <button className="secondary" onClick={logout}>{t("signOut")}</button>
-            </>
-          ) : (
-            <>
-              <label className="field"><span>{t("email")}</span><input type="text" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="you@example.com" /></label>
-              <label className="field"><span>{t("password")}</span><input type="password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void runAuth("login"); }} /></label>
-              <div className="row" style={{ gap: "0.5rem" }}>
-                <button className="primary" disabled={authBusy} onClick={() => void runAuth("login")} style={{ flex: "1 1 auto" }}>{t("signIn")}</button>
-                <button className="secondary" disabled={authBusy} onClick={() => void runAuth("signup")} style={{ flex: "1 1 auto" }}>{t("createAccount")}</button>
-              </div>
-              <p className="muted">Signed-in solves, exam attempts and mastery sync to your account instead of this browser alone.</p>
-            </>
-          )}
         </div>
         <div className="sidebar-foot">
           Answers come from SymPy, exact rational arithmetic, PARI/GP, GAP, or Lean when those engines are
@@ -1472,25 +1487,33 @@ export default function Home() {
                   <label className="field">
                     <span>Operation</span>
                     <select value={operation} onChange={(e) => setOperation(e.target.value)} disabled={mode === "check" || mode === "explore"}>
-                      <option value="integrate">Integrate (indefinite)</option>
-                      <option value="integrate_definite">Definite integral</option>
-                      <option value="differentiate">Differentiate</option>
-                      <option value="differentiate2">Second derivative</option>
-                      <option value="simplify">Simplify</option>
-                      <option value="expand">Expand</option>
-                      <option value="factor">Factor</option>
-                      <option value="solve">Solve equation</option>
-                      <option value="limit">Limit</option>
-                      <option value="summation">Summation</option>
-                      <option value="series_expand">Taylor series expansion</option>
-                      <option value="laplace">Laplace transform</option>
-                      <option value="inverse_laplace">Inverse Laplace transform</option>
-                      <option value="fourier">Fourier transform</option>
-                      <option value="inverse_fourier">Inverse Fourier transform</option>
-                      <option value="optimize">Optimization (critical points)</option>
-                      <option value="graph">Graph (shortest path / spanning tree)</option>
-                      <option value="ode">Differential equation dy/dx = ...</option>
-                      <option value="matrix">Matrix</option>
+                      <optgroup label="Calculus">
+                        <option value="integrate">Integrate (indefinite)</option>
+                        <option value="integrate_definite">Definite integral</option>
+                        <option value="differentiate">Differentiate</option>
+                        <option value="differentiate2">Second derivative</option>
+                        <option value="limit">Limit</option>
+                        <option value="series_expand">Taylor series expansion</option>
+                        <option value="summation">Summation</option>
+                      </optgroup>
+                      <optgroup label="Algebra and equations">
+                        <option value="simplify">Simplify</option>
+                        <option value="expand">Expand</option>
+                        <option value="factor">Factor</option>
+                        <option value="solve">Solve equation</option>
+                        <option value="ode">Differential equation dy/dx = ...</option>
+                        <option value="optimize">Optimization (critical points)</option>
+                      </optgroup>
+                      <optgroup label="Transforms">
+                        <option value="laplace">Laplace transform</option>
+                        <option value="inverse_laplace">Inverse Laplace transform</option>
+                        <option value="fourier">Fourier transform</option>
+                        <option value="inverse_fourier">Inverse Fourier transform</option>
+                      </optgroup>
+                      <optgroup label="Linear algebra and graphs">
+                        <option value="matrix">Matrix</option>
+                        <option value="graph">Graph (shortest path / spanning tree)</option>
+                      </optgroup>
                     </select>
                   </label>
                   <label className="field">
@@ -2002,6 +2025,44 @@ export default function Home() {
                         </>
                       ) : (
                         <p className="error">{gapResult.detail}</p>
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                <section className="panel">
+                  <h2>SageMath</h2>
+                  <p className="lede">Runs the installed sage binary when present. Factorizations are product-verified in Python; elliptic curve rank is single-engine output.</p>
+                  <div className="row">
+                    <label className="field">
+                      <span>Operation</span>
+                      <select value={sageOp} onChange={(e) => setSageOp(e.target.value)}>
+                        <option value="factorint">Factor integer</option>
+                        <option value="ellrank">Elliptic curve rank y^2 = x^3 + ax + b</option>
+                      </select>
+                    </label>
+                    {sageOp === "factorint" && (
+                      <label className="field"><span>n</span><input type="text" value={pariN} onChange={(e) => setPariN(e.target.value)} /></label>
+                    )}
+                    {sageOp === "ellrank" && (
+                      <>
+                        <label className="field"><span>a</span><input type="number" value={pariA} onChange={(e) => setPariA(Number(e.target.value))} /></label>
+                        <label className="field"><span>b</span><input type="number" value={pariB} onChange={(e) => setPariB(Number(e.target.value))} /></label>
+                      </>
+                    )}
+                  </div>
+                  <button className="secondary" onClick={() => void runSage()} disabled={busy}>Run in SageMath</button>
+                  {sageResult && (
+                    <div style={{ marginTop: "1rem" }}>
+                      {sageResult.available ? (
+                        <>
+                          <p><span className={badgeClass(sageResult.verification_status)}>{badgeLabel(sageResult.verification_status)}</span></p>
+                          {sageResult.factors && <p>{sageResult.factors.map((f: any) => `${f.prime}^${f.exponent}`).join(" · ")}</p>}
+                          {sageResult.rank !== undefined && sageResult.rank !== null && <p>Rank: <code>{sageResult.rank}</code> ({sageResult.curve})</p>}
+                          <p className="evidence">{sageResult.evidence}</p>
+                        </>
+                      ) : (
+                        <p className="error">{sageResult.detail}</p>
                       )}
                     </div>
                   )}
