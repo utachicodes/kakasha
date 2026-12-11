@@ -24,7 +24,13 @@ def _is_postgres() -> bool:
 
 
 def db_path() -> str:
-    return os.environ.get("KAKASHA_DB", "kakasha.db")
+    explicit = os.environ.get("KAKASHA_DB", "")
+    if explicit:
+        return explicit
+    # Serverless filesystems are read-only except /tmp (Vercel sets VERCEL=1).
+    if os.environ.get("VERCEL"):
+        return "/tmp/kakasha.db"
+    return "kakasha.db"
 
 
 @contextmanager

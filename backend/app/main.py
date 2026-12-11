@@ -7,6 +7,7 @@ returned only by the Lean adapter after a successful kernel check.
 """
 from __future__ import annotations
 
+import os
 import shutil
 
 import sympy
@@ -20,9 +21,19 @@ from .latex import convert_latex
 
 app = FastAPI(title="Kakasha Mathematical Intelligence Workspace", version="0.1.0")
 
+def _cors_origins() -> list:
+    defaults = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "https://kakasha.utachi.website",
+    ]
+    extra = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
+    return defaults + [o for o in extra if o not in defaults]
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=_cors_origins(),
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
