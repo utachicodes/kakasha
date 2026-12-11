@@ -106,6 +106,57 @@ const PALETTE: { group: string; items: PaletteItem[] }[] = [
   },
 ];
 
+type Example = {
+  title: string;
+  desc: string;
+  latex: string;
+  plain: string;
+  operation: string;
+  variable?: string;
+  lower?: string;
+  upper?: string;
+  odeRhs?: string;
+  odeDependent?: string;
+  matrixRows?: string;
+  matrixOp?: string;
+  limitPoint?: string;
+  seriesTerms?: number;
+};
+
+const EXAMPLES: Example[] = [
+  { title: "Integration by parts", desc: "∫ x·eˣ dx, traced and verified", latex: "x\\exp(x)", plain: "x*exp(x)", operation: "integrate" },
+  { title: "Definite integral", desc: "∫₀¹ x² dx = 1/3, quadrature-checked", latex: "\\int_{0}^{1} x^{2} \\,dx", plain: "x**2", operation: "integrate_definite", lower: "0", upper: "1" },
+  { title: "Product rule", desc: "d/dx of x²·sin(x)", latex: "\\frac{d}{dx}\\left(x^{2}\\sin(x)\\right)", plain: "x**2*sin(x)", operation: "differentiate" },
+  { title: "Famous limit", desc: "sin(x)/x as x → 0", latex: "\\lim_{x\\to0}\\frac{\\sin(x)}{x}", plain: "sin(x)/x", operation: "limit", limitPoint: "0" },
+  { title: "Eigenvalues", desc: "[[2,1],[0,3]] with residual checks", latex: "", plain: "", operation: "matrix", matrixRows: "2,1\n0,3", matrixOp: "eigen" },
+  { title: "Summation", desc: "Σ k from 1 to n", latex: "\\sum_{k=1}^{n} k", plain: "k", operation: "summation", variable: "k", lower: "1", upper: "n" },
+  { title: "Differential equation", desc: "dy/dx = 2xy, verified by substitution", latex: "", plain: "2*x*y", operation: "ode", odeRhs: "2*x*y", odeDependent: "y" },
+  { title: "Taylor series", desc: "sin(x) around 0, with error evidence", latex: "\\sin(x)", plain: "sin(x)", operation: "series_expand", limitPoint: "0", seriesTerms: 6 },
+];
+
+type Stats = { solves: number; exactSolves: number; checksOk: number; exams: number; examAces: number; plots: number; proves: number; research: number };
+
+function loadJSON<T>(key: string, fallback: T): T {
+  try {
+    const raw = typeof window !== "undefined" ? window.localStorage.getItem(key) : null;
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJSON(key: string, value: unknown) {
+  try { window.localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ }
+}
+
+function masteryLevel(score: number, attempts: number): string {
+  if (!attempts) return "Not started";
+  if (score >= 1 && attempts >= 6) return "Verified";
+  if (score >= 1) return "Proficient";
+  if (score >= 0.7) return "Familiar";
+  return "Attempted";
+}
+
 function Tex({ latex, block = false }: { latex: string; block?: boolean }) {
   const html = useMemo(() => {
     try {
@@ -159,6 +210,7 @@ function parseMatrix(text: string): string[][] {
 }
 
 function Plot({ points }: { points: { x: number; y: number }[] }) {
+  const [trace, setTrace] = useState<number | null>(null);
   if (points.length < 2) return <p className="muted">No plottable points returned yet. Enter an expression and plot its samples.</p>;
   const xs = points.map((p) => p.x);
   const ys = points.map((p) => p.y);
@@ -168,12 +220,229 @@ function Plot({ points }: { points: { x: number; y: number }[] }) {
   const sx = (x: number) => pad + ((x - minX) / (maxX - minX || 1)) * (W - 2 * pad);
   const sy = (y: number) => H - pad - ((y - minY) / (maxY - minY || 1)) * (H - 2 * pad);
   const path = points.map((p, i) => `${i === 0 ? "M" : "L"}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(" ");
+  const traced = trace !== null ? points[trace] : null;
+  let slope: number | null = null;
+  if (trace !== null && trace > 0 && trace < points.length - 1) {
+    const dx = points[trace + 1].x - points[trace - 1].x;
+    slope = dx === 0 ? null : (points[trace + 1].y - points[trace - 1].y) / dx;
+  }
+  function handlePointer(e: React.PointerEvent<SVGSVGElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = (e.clientX - rect.left) / rect.width;
+    const xVal = minX + ratio * (maxX - minX);
+    let best = 0, bestDist = Infinity;
+    points.forEach((p, i) => { const d = Math.abs(p.x - xVal); if (d < bestDist) { bestDist = d; best = i; } });
+    setTrace(best);
+  }
+  function handleKeys(e: React.KeyboardEvent) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    setTrace((t) => {
+      const cur = t ?? Math.floor(points.length / 2);
+      const next = e.key === "ArrowRight" ? cur + 1 : cur - 1;
+      return Math.max(0, Math.min(points.length - 1, next));
+    });
+  }
+  const tSpan = (maxX - minX) * 0.16;
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Graph of the sampled expression" style={{ width: "100%", height: "auto", border: "1px solid var(--line)", borderRadius: 10 }}>
-      <line x1={sx(minX)} y1={sy(0)} x2={sx(maxX)} y2={sy(0)} stroke="var(--line-strong)" />
-      <line x1={sx(0)} y1={sy(minY)} x2={sx(0)} y2={sy(maxY)} stroke="var(--line-strong)" />
-      <path d={path} fill="none" stroke="var(--accent)" strokeWidth={2.5} />
-    </svg>
+    <div>
+      <svg
+        viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Graph of the sampled expression. Use arrow keys to trace points."
+        tabIndex={0} onKeyDown={handleKeys} onPointerMove={handlePointer} onPointerLeave={() => setTrace(null)}
+        style={{ width: "100%", height: "auto", border: "1px solid var(--line)", borderRadius: 10, touchAction: "none", cursor: "crosshair" }}
+      >
+        <line x1={sx(minX)} y1={sy(0)} x2={sx(maxX)} y2={sy(0)} stroke="var(--line-strong)" />
+        <line x1={sx(0)} y1={sy(minY)} x2={sx(0)} y2={sy(maxY)} stroke="var(--line-strong)" />
+        <path d={path} fill="none" stroke="var(--accent)" strokeWidth={2.5} />
+        {traced && slope !== null && (
+          <line
+            x1={sx(traced.x - tSpan)} y1={sy(traced.y - slope * tSpan)}
+            x2={sx(traced.x + tSpan)} y2={sy(traced.y + slope * tSpan)}
+            stroke="var(--gold)" strokeWidth={2} strokeDasharray="5 4"
+          />
+        )}
+        {traced && <circle cx={sx(traced.x)} cy={sy(traced.y)} r={5} fill="var(--gold)" stroke="var(--panel)" strokeWidth={2} />}
+      </svg>
+      <div className="trace-readout" aria-live="polite">
+        {traced
+          ? `x = ${traced.x.toFixed(3)} · f(x) = ${traced.y.toFixed(4)}${slope !== null ? ` · slope ≈ ${slope.toFixed(3)} (dashed gold tangent)` : ""}`
+          : "Hover or use arrow keys to trace the curve."}
+      </div>
+    </div>
+  );
+}
+
+function RiemannWidget() {
+  const presets = [
+    { label: "x² on [0, 1]", f: (x: number) => x * x, a: 0, b: 1, exact: 1 / 3, exactLabel: "1/3" },
+    { label: "sin(x) on [0, π]", f: (x: number) => Math.sin(x), a: 0, b: Math.PI, exact: 2, exactLabel: "2" },
+    { label: "eˣ on [0, 1]", f: (x: number) => Math.exp(x), a: 0, b: 1, exact: Math.E - 1, exactLabel: "e − 1" },
+  ];
+  const [presetIdx, setPresetIdx] = useState(0);
+  const [n, setN] = useState(8);
+  const [method, setMethod] = useState<"left" | "right" | "mid" | "trap">("mid");
+  const p = presets[presetIdx];
+  const w = (p.b - p.a) / n;
+  let sum = 0;
+  const rects: { x: number; h: number; x0: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    const x0 = p.a + i * w;
+    const sampleX = method === "left" ? x0 : method === "right" ? x0 + w : method === "mid" ? x0 + w / 2 : x0;
+    const hgt = p.f(sampleX);
+    rects.push({ x: sampleX, h: hgt, x0 });
+    if (method === "trap") {
+      sum += (w * (p.f(x0) + p.f(x0 + w))) / 2;
+    } else {
+      sum += w * hgt;
+    }
+  }
+  const W = 640, H = 280, pad = 34;
+  let maxY = 0;
+  for (let i = 0; i <= 60; i++) maxY = Math.max(maxY, Math.abs(p.f(p.a + ((p.b - p.a) * i) / 60)));
+  maxY = Math.max(maxY * 1.15, 0.1);
+  const sx = (x: number) => pad + ((x - p.a) / (p.b - p.a)) * (W - 2 * pad);
+  const sy = (y: number) => H - pad - (y / maxY) * (H - 2 * pad);
+  const curve = Array.from({ length: 81 }, (_, i) => {
+    const x = p.a + ((p.b - p.a) * i) / 80;
+    return `${i === 0 ? "M" : "L"}${sx(x).toFixed(1)},${sy(p.f(x)).toFixed(1)}`;
+  }).join(" ");
+  return (
+    <div>
+      <div className="chips">
+        {presets.map((pr, i) => (
+          <button key={pr.label} className="chip" aria-pressed={presetIdx === i} onClick={() => setPresetIdx(i)}>{pr.label}</button>
+        ))}
+        {(["left", "right", "mid", "trap"] as const).map((m) => (
+          <button key={m} className="chip" aria-pressed={method === m} onClick={() => setMethod(m)}>{m === "mid" ? "midpoint" : m === "trap" ? "trapezoid" : `${m} endpoints`}</button>
+        ))}
+      </div>
+      <label className="field">
+        <span>Rectangles n = {n}</span>
+        <input type="range" min={1} max={48} step={1} value={n} onChange={(e) => setN(Number(e.target.value))} />
+      </label>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Riemann sum rectangles" style={{ width: "100%", height: "auto", border: "1px solid var(--line)", borderRadius: 10 }}>
+        {rects.map((r, i) => (
+          <rect key={i} x={sx(r.x0)} y={sy(Math.max(r.h, 0))} width={Math.max(sx(r.x0 + w) - sx(r.x0) - 1, 1)} height={Math.abs(sy(0) - sy(r.h))} fill="var(--accent)" opacity={0.28} stroke="var(--accent)" strokeWidth={0.7} />
+        ))}
+        <path d={curve} fill="none" stroke="var(--accent)" strokeWidth={2.5} />
+        <line x1={pad} y1={sy(0)} x2={W - pad} y2={sy(0)} stroke="var(--line-strong)" />
+      </svg>
+      <p className="trace-readout">
+        Approximation: <strong>{sum.toFixed(5)}</strong> · Exact integral: <strong>{p.exactLabel}</strong> ({p.exact.toFixed(5)}) · Error: <strong>{Math.abs(sum - p.exact).toFixed(5)}</strong>
+      </p>
+      <p className="muted">Drag n upwards and watch the rectangles converge. Trapezoid counts partial end rectangles through the average rule.</p>
+    </div>
+  );
+}
+
+function ModularWidget() {
+  const [N, setN] = useState(48);
+  const [M, setM] = useState(19);
+  const effM = M >= N ? 2 : M;
+  const cx = 320, cy = 170, R = 132;
+  const pt = (k: number) => {
+    const ang = -Math.PI / 2 + (2 * Math.PI * k) / N;
+    return { x: cx + R * Math.cos(ang), y: cy + R * Math.sin(ang) };
+  };
+  return (
+    <div>
+      <div className="row">
+        <label className="field"><span>Points N = {N}</span><input type="range" min={8} max={96} step={1} value={N} onChange={(e) => setN(Number(e.target.value))} /></label>
+        <label className="field"><span>Multiplier M = {effM}</span><input type="range" min={2} max={95} step={1} value={effM} onChange={(e) => setM(Number(e.target.value))} /></label>
+      </div>
+      <svg viewBox="0 0 640 340" role="img" aria-label="Modular multiplication circle" style={{ width: "100%", height: "auto", border: "1px solid var(--line)", borderRadius: 10 }}>
+        {Array.from({ length: N }, (_, k) => {
+          const a = pt(k), b = pt((k * effM) % N);
+          return <line key={k} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="var(--accent)" strokeWidth={0.7} opacity={0.35} />;
+        })}
+        {Array.from({ length: N }, (_, k) => { const a = pt(k); return <circle key={`p${k}`} cx={a.x} cy={a.y} r={2.2} fill="var(--gold)" />; })}
+        <text x={pt(0).x} y={pt(0).y - 8} textAnchor="middle" fontSize={13} fill="var(--ink)">0</text>
+      </svg>
+      <p className="muted">Every point k is joined to k·{effM} mod {N}. Cardioid and star patterns appear and break as M changes. Try M near N/2, and M = N − 1.</p>
+    </div>
+  );
+}
+
+function BinomialWidget() {
+  const [n, setN] = useState(18);
+  const [prob, setProb] = useState(0.35);
+  const [overlay, setOverlay] = useState(true);
+  const pmf: number[] = [Math.pow(1 - prob, n)];
+  for (let k = 1; k <= n; k++) pmf.push((pmf[k - 1] * ((n - k + 1) / k) * (prob / (1 - prob))));
+  const maxP = Math.max(...pmf) * 1.2;
+  const mean = n * prob;
+  const sd = Math.sqrt(n * prob * (1 - prob));
+  const W = 640, H = 280, pad = 34;
+  const bw = (W - 2 * pad) / (n + 1);
+  const sx = (k: number) => pad + k * bw;
+  const sy = (v: number) => H - pad - (v / maxP) * (H - 2 * pad);
+  const normalPath = overlay && sd > 0
+    ? Array.from({ length: 81 }, (_, i) => {
+        const x = (i / 80) * n;
+        const pdf = Math.exp(-((x - mean) ** 2) / (2 * sd * sd)) / (sd * Math.sqrt(2 * Math.PI));
+        return `${i === 0 ? "M" : "L"}${(pad + (x + 0.5) * bw).toFixed(1)},${sy(pdf).toFixed(1)}`;
+      }).join(" ")
+    : null;
+  return (
+    <div>
+      <div className="row">
+        <label className="field"><span>Trials n = {n}</span><input type="range" min={1} max={40} step={1} value={n} onChange={(e) => setN(Number(e.target.value))} /></label>
+        <label className="field"><span>Probability p = {prob.toFixed(2)}</span><input type="range" min={0.05} max={0.95} step={0.05} value={prob} onChange={(e) => setProb(Number(e.target.value))} /></label>
+      </div>
+      <label className="choice"><input type="checkbox" checked={overlay} onChange={(e) => setOverlay(e.target.checked)} /> Overlay normal curve</label>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Binomial distribution bars" style={{ width: "100%", height: "auto", border: "1px solid var(--line)", borderRadius: 10 }}>
+        {pmf.map((v, k) => (
+          <rect key={k} x={sx(k) + 1} y={sy(v)} width={bw - 2} height={H - pad - sy(v)} fill="var(--accent)" opacity={0.85} rx={2} />
+        ))}
+        {normalPath && <path d={normalPath} fill="none" stroke="var(--gold)" strokeWidth={2.5} />}
+        <line x1={pad} y1={H - pad} x2={W - pad} y2={H - pad} stroke="var(--line-strong)" />
+      </svg>
+      <p className="trace-readout">Mean np = {mean.toFixed(2)} · Standard deviation √(npq) = {sd.toFixed(2)} · Most likely count: {pmf.indexOf(Math.max(...pmf))}</p>
+    </div>
+  );
+}
+
+function MatrixWidget() {
+  const [a, setA] = useState(1.5);
+  const [b, setB] = useState(0.5);
+  const [c, setC] = useState(-0.5);
+  const [d, setD] = useState(1);
+  const det = a * d - b * c;
+  const W = 640, H = 320, cx = 320, cy = 160, scale = 52;
+  const T = (x: number, y: number) => ({ x: cx + (a * x + b * y) * scale, y: cy - (c * x + d * y) * scale });
+  const gridLines: React.ReactNode[] = [];
+  for (let gi = -2; gi <= 2; gi++) {
+    if (gi === 0) continue;
+    const v1 = T(gi, -2), v2 = T(gi, 2), h1 = T(-2, gi), h2 = T(2, gi);
+    gridLines.push(<line key={`v${gi}`} x1={v1.x} y1={v1.y} x2={v2.x} y2={v2.y} stroke="var(--line)" strokeWidth={1} />);
+    gridLines.push(<line key={`h${gi}`} x1={h1.x} y1={h1.y} x2={h2.x} y2={h2.y} stroke="var(--line)" strokeWidth={1} />);
+  }
+  const square = [T(0, 0), T(1, 0), T(1, 1), T(0, 1)].map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  const arrow = (from: { x: number; y: number }, to: { x: number; y: number }, color: string, key: string) => (
+    <g key={key}>
+      <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke={color} strokeWidth={3} />
+      <circle cx={to.x} cy={to.y} r={4} fill={color} />
+    </g>
+  );
+  const slider = (label: string, val: number, set: (v: number) => void) => (
+    <label className="field"><span>{label} = {val.toFixed(2)}</span><input type="range" min={-2} max={2} step={0.25} value={val} onChange={(e) => set(Number(e.target.value))} /></label>
+  );
+  return (
+    <div>
+      <div className="row">{slider("a", a, setA)}{slider("b", b, setB)}{slider("c", c, setC)}{slider("d", d, setD)}</div>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Matrix transformation of the grid" style={{ width: "100%", height: "auto", border: "1px solid var(--line)", borderRadius: 10 }}>
+        {gridLines}
+        <polygon points={square} fill="var(--accent)" opacity={0.25} stroke="var(--accent)" strokeWidth={2} />
+        {arrow(T(0, 0), T(1, 0), "var(--gold)", "ihat")}
+        {arrow(T(0, 0), T(0, 1), "#b3541e", "jhat")}
+        <text x={T(1, 0).x + 6} y={T(1, 0).y} fontSize={14} fill="var(--gold)">î → first column</text>
+        <text x={T(0, 1).x + 6} y={T(0, 1).y} fontSize={14} fill="#b3541e">ĵ → second column</text>
+      </svg>
+      <p className="trace-readout">
+        Matrix [[{a.toFixed(2)}, {b.toFixed(2)}], [{c.toFixed(2)}, {d.toFixed(2)}]] · determinant = {det.toFixed(2)} · signed area scale{" "}
+        {det === 0 ? "(zero: the grid collapses onto a line)" : det > 0 ? "(orientation preserved)" : "(orientation flipped)"}
+      </p>
+    </div>
   );
 }
 
@@ -240,6 +509,39 @@ export default function Home() {
   const [curriculum, setCurriculum] = useState<any[]>([]);
   const [capabilities, setCapabilities] = useState<any[]>([]);
   const [mastery, setMastery] = useState<any>(null);
+  const [stepIndex, setStepIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [predictPending, setPredictPending] = useState(false);
+  const [predictWrong, setPredictWrong] = useState<string[]>([]);
+  const [solvePoints, setSolvePoints] = useState<{ x: number; y: number }[]>([]);
+  const [exploreTab, setExploreTab] = useState<"expression" | "riemann" | "modular" | "binomial" | "matrix">("expression");
+  const [seriesTerms, setSeriesTerms] = useState(6);
+  const [daily, setDaily] = useState<any>(null);
+  const [recent, setRecent] = useState<string[]>(() => loadJSON<string[]>("kakasha-recent", []));
+  const [activityDates, setActivityDates] = useState<string[]>(() => loadJSON<string[]>("kakasha-activity", []));
+  const [stats, setStats] = useState<Stats>(() =>
+    loadJSON<Stats>("kakasha-stats", { solves: 0, exactSolves: 0, checksOk: 0, exams: 0, examAces: 0, plots: 0, proves: 0, research: 0 })
+  );
+
+  function markActive() {
+    const today = new Date().toISOString().slice(0, 10);
+    setActivityDates((prev) => {
+      if (prev.includes(today)) return prev;
+      const next = [...prev, today].sort();
+      saveJSON("kakasha-activity", next);
+      return next;
+    });
+  }
+
+  function bumpStats(patch: Partial<Stats>, active = false) {
+    setStats((prev) => {
+      const next: Stats = { ...prev };
+      (Object.keys(patch) as (keyof Stats)[]).forEach((k) => { next[k] = prev[k] + (patch[k] || 0); });
+      saveJSON("kakasha-stats", next);
+      return next;
+    });
+    if (active) markActive();
+  }
 
   useEffect(() => {
     const saved = typeof window !== "undefined" ? window.localStorage.getItem("kakasha-theme") : null;
@@ -262,7 +564,51 @@ export default function Home() {
     fetch(`${API}/api/capabilities`).then((r) => r.json()).then((d) => setCapabilities(d.engines || [])).catch(() => {});
     fetch(`${API}/api/mastery/${USER_ID}`).then((r) => r.json()).then(setMastery).catch(() => {});
     fetch(`${API}/api/prove/catalog`).then((r) => r.json()).then((d) => setTheorems(d.theorems || [])).catch(() => {});
+    fetch(`${API}/api/daily-challenge`).then((r) => r.json()).then(setDaily).catch(() => {});
+    try {
+      const m = window.location.hash.match(/expr=([^&]+)/);
+      if (m) {
+        setPlainExpression(decodeURIComponent(m[1]));
+        setSource("plain");
+      }
+    } catch { /* malformed hash */ }
   }, []);
+
+  // Step playback for the derivation scrubber (Solve mode).
+  useEffect(() => {
+    if (!playing || !solution) return;
+    if (stepIndex >= solution.steps.length) { setPlaying(false); return; }
+    const timer = setTimeout(() => setStepIndex((i) => Math.min(i + 1, solution.steps.length)), 1500);
+    return () => clearTimeout(timer);
+  }, [playing, stepIndex, solution]);
+
+  // Keyboard shortcuts: 1-7 switch modes, Cmd/Ctrl+Enter runs the mode action,
+  // arrows scrub derivation steps. Ignored while typing in any field.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable || target?.closest?.("math-field")) return;
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        if (mode === "solve" || mode === "learn") void runSolve();
+        else if (mode === "check") void runCheck();
+        else if (mode === "explore") void runExplore();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const num = parseInt(e.key, 10);
+      if (num >= 1 && num <= 7) { setMode(MODES[num - 1].id); return; }
+      if (solution && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+        e.preventDefault();
+        setStepIndex((i) => Math.max(0, Math.min(solution.steps.length, i + (e.key === "ArrowRight" ? 1 : -1))));
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // Handlers close over current state; re-registering per render is intentional.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, solution, stepIndex, operation, source, latex, plainExpression, converted, variable, limitPoint, lower, upper, checkSteps, exploreLo, exploreHi]);
 
   // Live LaTeX conversion preview: shows exactly what the engine receives.
   useEffect(() => {
@@ -290,31 +636,122 @@ export default function Home() {
     editorRef.current?.focus();
   }
 
-  async function runSolve() {
-    setError(""); setBusy(true); setSolution(null);
+  async function doSolve(opts: any = {}) {
+    setError(""); setBusy(true); setSolution(null); setSolvePoints([]); setPlaying(false); setPredictPending(false); setPredictWrong([]);
+    const op: string = opts.operation ?? operation;
+    const src: string = opts.source ?? source;
+    const lat: string = opts.latex ?? latex;
+    const pl: string = opts.plain ?? plainExpression;
+    const vr: string = opts.variable ?? variable;
     try {
-      const body: any = { user_id: USER_ID, variable, operation, limit_point: limitPoint, lower, upper };
-      if (operation === "matrix") {
-        body.matrix = parseMatrix(matrixText);
-        body.matrix_operation = matrixOp;
-      } else if (operation === "ode") {
-        body.ode_rhs = odeRhs;
-        body.ode_dependent = odeDependent;
-        body.ode_x0 = odeX0;
-        body.ode_y0 = odeY0;
-        body.expression = source === "plain" ? plainExpression : currentExpression();
-      } else if (source === "math") {
-        body.latex = latex;
-        body.expression = currentExpression();
+      const body: any = {
+        user_id: USER_ID, variable: vr, operation: op,
+        limit_point: opts.limitPoint ?? limitPoint,
+        lower: opts.lower ?? lower, upper: opts.upper ?? upper,
+        series_terms: opts.seriesTerms ?? seriesTerms,
+      };
+      if (op === "matrix") {
+        body.matrix = opts.matrixRows ? parseMatrix(opts.matrixRows) : parseMatrix(matrixText);
+        body.matrix_operation = opts.matrixOp ?? matrixOp;
+      } else if (op === "ode") {
+        body.ode_rhs = opts.odeRhs ?? odeRhs;
+        body.ode_dependent = opts.odeDependent ?? odeDependent;
+        body.ode_x0 = opts.odeX0 ?? odeX0;
+        body.ode_y0 = opts.odeY0 ?? odeY0;
+        body.expression = src === "plain" ? pl : currentExpression() || pl;
+      } else if (src === "math" && !opts.plainOnly) {
+        body.latex = lat;
+        body.expression = opts.plain ?? currentExpression();
       } else {
-        body.expression = plainExpression;
+        body.expression = pl;
       }
       const data = await postJson("/api/solve", body);
       setSolution(data);
-      setRevealed(data.steps ? data.steps.length : 0);
+      const total = data.steps ? data.steps.length : 0;
+      setStepIndex(mode === "learn" ? Math.min(1, total) : total);
+      setRevealed(mode === "learn" ? Math.min(1, total) : total);
+      const verified = data.verification_status === "exact_symbolic_verified" || data.verification_status === "formal_proof_verified";
+      bumpStats({ solves: 1, exactSolves: verified ? 1 : 0 }, verified);
+      if (pl) {
+        setRecent((prev) => {
+          const next = [pl, ...prev.filter((r) => r !== pl)].slice(0, 6);
+          saveJSON("kakasha-recent", next);
+          return next;
+        });
+        try { window.history.replaceState(null, "", `#expr=${encodeURIComponent(pl)}`); } catch { /* noop */ }
+      }
+      if (op !== "matrix") {
+        try {
+          const exprForGraph = src === "plain" ? pl : currentExpression() || pl;
+          if (exprForGraph) {
+            const sampled = await postJson("/api/explore", { expression: exprForGraph, variable: vr, lo: -5, hi: 5, count: 121 });
+            setSolvePoints(sampled.points || []);
+          }
+        } catch { /* graph is optional decoration */ }
+      }
+      return data;
     } catch (e: any) {
       setError(e.message);
+      return null;
     } finally { setBusy(false); }
+  }
+
+  function runSolve() { return doSolve(); }
+
+  async function loadExample(ex: Example) {
+    setError("");
+    if (ex.lower) setLower(ex.lower);
+    if (ex.upper) setUpper(ex.upper);
+    if (ex.limitPoint) setLimitPoint(ex.limitPoint);
+    if (ex.seriesTerms) setSeriesTerms(ex.seriesTerms);
+    if (ex.odeRhs) setOdeRhs(ex.odeRhs);
+    if (ex.odeDependent) setOdeDependent(ex.odeDependent);
+    if (ex.variable) setVariable(ex.variable); else setVariable("x");
+    setOperation(ex.operation);
+    setMode("solve");
+    if (ex.latex) { setSource("math"); setLatex(ex.latex); }
+    else setSource("plain");
+    setPlainExpression(ex.plain);
+    await doSolve({
+      operation: ex.operation, source: ex.latex ? "math" : "plain",
+      latex: ex.latex, plain: ex.plain, variable: ex.variable || "x",
+      lower: ex.lower, upper: ex.upper, limitPoint: ex.limitPoint,
+      odeRhs: ex.odeRhs, odeDependent: ex.odeDependent,
+      matrixRows: ex.matrixRows, matrixOp: ex.matrixOp, seriesTerms: ex.seriesTerms,
+    });
+  }
+
+  async function generateExam(topic: string, count: number, difficulty: string, seed?: number) {
+    const data = await postJson("/api/generate", { topic, difficulty, count, ...(seed !== undefined ? { seed } : {}) });
+    setQuestions(data.questions);
+    setQuestionIds(data.question_ids);
+    setAnswers({});
+    setGradeResult(null);
+    return data;
+  }
+
+  function practiceSimilar() {
+    if (!solution) return;
+    const map: Record<string, string> = {
+      integrate: "calculus-2", integrate_definite: "calculus-2", differentiate: "calculus-1",
+      differentiate2: "calculus-1", limit: "calculus-1", matrix: "linear-algebra",
+      ode: "calculus-2", series_expand: "calculus-2", summation: "algebra",
+    };
+    const topic = map[solution.operation] || "algebra";
+    setExamTopic(topic);
+    setMode("exam");
+    setBusy(true);
+    generateExam(topic, 5, "medium")
+      .catch((e: any) => setError(e.message))
+      .finally(() => setBusy(false));
+  }
+
+  function useResultAsProblem() {
+    if (!solution || !solution.result_str) return;
+    setSource("plain");
+    setPlainExpression(solution.result_str);
+    setMode("solve");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function runCheck() {
@@ -327,6 +764,7 @@ export default function Home() {
         steps: checkSteps.split("\n").map((s) => s.trim()).filter(Boolean),
       });
       setCheckResult(data);
+      if (data.ok) bumpStats({ checksOk: 1 }, true);
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   }
 
@@ -338,16 +776,14 @@ export default function Home() {
         variable, lo: exploreLo, hi: exploreHi, count: 121,
       });
       setExplorePoints(data.points);
+      bumpStats({ plots: 1 });
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   }
 
   async function runGenerate() {
-    setError(""); setBusy(true); setGradeResult(null);
+    setError(""); setBusy(true);
     try {
-      const data = await postJson("/api/generate", { topic: examTopic, difficulty: examDifficulty, count: examCount });
-      setQuestions(data.questions);
-      setQuestionIds(data.question_ids);
-      setAnswers({});
+      await generateExam(examTopic, examCount, examDifficulty);
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   }
 
@@ -356,6 +792,7 @@ export default function Home() {
     try {
       const data = await postJson("/api/grade", { question_ids: questionIds, answers, user_id: USER_ID });
       setGradeResult(data);
+      bumpStats({ exams: 1, examAces: data.percent === 100 ? 1 : 0 }, data.percent > 0);
       fetch(`${API}/api/mastery/${USER_ID}`).then((r) => r.json()).then(setMastery).catch(() => {});
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   }
@@ -363,7 +800,9 @@ export default function Home() {
   async function runProve(theoremId: string) {
     setError(""); setBusy(true); setProveResult(null);
     try {
-      setProveResult(await postJson("/api/prove", { theorem_id: theoremId }));
+      const res = await postJson("/api/prove", { theorem_id: theoremId });
+      setProveResult(res);
+      bumpStats({ proves: 1 }, res.status === "formal_proof_verified");
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   }
 
@@ -374,18 +813,62 @@ export default function Home() {
       if (pariOp === "poldisc") params.coeffs = pariCoeffs.split(",").map((v) => Number(v.trim()));
       else if (pariOp === "ellrank") { params.a = pariA; params.b = pariB; }
       else params.n = Number(pariN);
-      setPariResult(await postJson("/api/pari", { operation: pariOp, params }));
+      const res = await postJson("/api/pari", { operation: pariOp, params });
+      setPariResult(res);
+      bumpStats({ research: 1 }, res.verification_status === "exact_symbolic_verified");
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   }
 
   async function runGap() {
     setError(""); setBusy(true); setGapResult(null);
     try {
-      setGapResult(await postJson("/api/gap", { operation: "group_info", params: { kind: gapKind, n: gapN } }));
+      const res = await postJson("/api/gap", { operation: "group_info", params: { kind: gapKind, n: gapN } });
+      setGapResult(res);
+      bumpStats({ research: 1 }, res.verification_status === "exact_symbolic_verified");
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   }
 
-  const visibleSteps = solution ? solution.steps.slice(0, mode === "learn" ? revealed : solution.steps.length) : [];
+  const visibleSteps = solution ? solution.steps.slice(0, stepIndex) : [];
+  const predictChoices = (() => {
+    if (!solution || stepIndex >= solution.steps.length) return [] as string[];
+    const correct = solution.steps[stepIndex].rule;
+    const others = solution.steps.map((s) => s.rule).filter((r) => r !== correct);
+    const generic = ["Product rule", "Power rule", "Chain rule", "Substitution back into the equation", "Algebraic simplification"];
+    const pool = [...others, ...generic.filter((g) => g !== correct)];
+    const picks = [pool[stepIndex % pool.length], pool[(stepIndex + 2) % pool.length]].filter((v, i, a) => a.indexOf(v) === i);
+    const all = [correct, ...picks].slice(0, 3);
+    const rotate = stepIndex % 3;
+    return [...all.slice(rotate), ...all.slice(0, rotate)];
+  })();
+  const streakDays = (() => {
+    if (!activityDates.length) return 0;
+    const set = new Set(activityDates);
+    let count = 0;
+    const cursor = new Date();
+    if (!set.has(cursor.toISOString().slice(0, 10))) cursor.setDate(cursor.getDate() - 1);
+    while (set.has(cursor.toISOString().slice(0, 10))) {
+      count += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    return count;
+  })();
+  const stamps = [
+    { label: "First verified solve", earned: stats.exactSolves >= 1 },
+    { label: "Ten verified solves", earned: stats.exactSolves >= 10 },
+    { label: "Sharp checker", earned: stats.checksOk >= 1 },
+    { label: "Exam ace (100%)", earned: stats.examAces >= 1 },
+    { label: "Explorer (3 plots)", earned: stats.plots >= 3 },
+    { label: "Prover (first Lean check)", earned: stats.proves >= 1 },
+    { label: "Researcher (PARI/GAP run)", earned: stats.research >= 1 },
+    { label: "Seven active days", earned: streakDays >= 7 },
+  ];
+  const supportedTopics = curriculum.filter((t: any) => t.support === "supported");
+  const courseMasteryPct = supportedTopics.length && mastery
+    ? Math.round(100 * supportedTopics.filter((t: any) => {
+        const m = mastery.topics?.[t.id];
+        return m && masteryLevel(m.score, m.attempts) !== "Attempted" && masteryLevel(m.score, m.attempts) !== "Not started" && m.score >= 1;
+      }).length / supportedTopics.length)
+    : 0;
   const activeMode = MODES.find((m) => m.id === mode)!;
   const showEditor = !(mode === "solve" || mode === "learn") || operation !== "matrix";
   const needsBounds = operation === "integrate_definite" || operation === "summation";
@@ -438,6 +921,29 @@ export default function Home() {
                   integrals, Greek letters and more. Switch to plain text any time to type expressions like
                   <code> x*exp(x)</code> directly.
                 </p>
+
+                {(mode === "solve" || mode === "learn") && (
+                  <div style={{ marginBottom: "1.1rem" }}>
+                    <div className="nav-label">Try an example (solves immediately)</div>
+                    <div className="example-grid">
+                      {EXAMPLES.map((ex) => (
+                        <button key={ex.title} className="example-card" onClick={() => loadExample(ex)} disabled={busy}>
+                          <span className="example-title">{ex.title}</span>
+                          <span className="example-math">{ex.latex ? <Tex latex={ex.latex} /> : <code>{ex.plain || ex.matrixRows?.replace(/\n/g, "; ")}</code>}</span>
+                          <span className="muted">{ex.desc}</span>
+                        </button>
+                      ))}
+                    </div>
+                    {recent.length > 0 && (
+                      <div style={{ marginTop: "0.7rem" }}>
+                        <span className="muted">Recent: </span>
+                        {recent.map((r) => (
+                          <button key={r} className="chip mono" onClick={() => { setSource("plain"); setPlainExpression(r); }}>{r.length > 34 ? r.slice(0, 34) + "…" : r}</button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="chips" role="group" aria-label="Input source">
                   <button className="chip" aria-pressed={source === "math"} onClick={() => setSource("math")}>Math editor</button>
@@ -529,6 +1035,7 @@ export default function Home() {
                       <option value="solve">Solve equation</option>
                       <option value="limit">Limit</option>
                       <option value="summation">Summation</option>
+                      <option value="series_expand">Taylor series expansion</option>
                       <option value="ode">Differential equation dy/dx = ...</option>
                       <option value="matrix">Matrix</option>
                     </select>
@@ -549,6 +1056,13 @@ export default function Home() {
                   <div className="row">
                     <label className="field"><span>Lower bound</span><input type="text" value={lower} onChange={(e) => setLower(e.target.value)} /></label>
                     <label className="field"><span>Upper bound</span><input type="text" value={upper} onChange={(e) => setUpper(e.target.value)} /></label>
+                  </div>
+                )}
+
+                {operation === "series_expand" && (
+                  <div className="row">
+                    <label className="field"><span>Expansion centre</span><input type="text" value={limitPoint} onChange={(e) => setLimitPoint(e.target.value)} /></label>
+                    <label className="field"><span>Terms (1 to 12)</span><input type="number" min={1} max={12} value={seriesTerms} onChange={(e) => setSeriesTerms(Number(e.target.value))} /></label>
                   </div>
                 )}
 
@@ -605,11 +1119,34 @@ export default function Home() {
                   ) : (
                     <button className="primary" onClick={runExplore} disabled={busy}>{busy ? "Sampling…" : "Plot samples"}</button>
                   )}
-                  {mode === "learn" && solution && revealed < solution.steps.length && (
-                    <button className="secondary" onClick={() => setRevealed(revealed + 1)}>Reveal next step</button>
+                  {mode === "learn" && solution && stepIndex < solution.steps.length && (
+                    <button className="secondary" onClick={() => { setPredictPending(true); setPredictWrong([]); }}>Predict the next rule</button>
                   )}
                 </div>
                 {mode === "explore" && <div style={{ marginTop: "1rem" }}><Plot points={explorePoints} /></div>}
+              </section>
+            )}
+
+            {mode === "explore" && (
+              <section className="panel" aria-label="Interactive playgrounds">
+                <h2>Playgrounds</h2>
+                <p className="lede">Four hands-on widgets. Drag the sliders and watch the mathematics change.</p>
+                <div className="chips" role="group" aria-label="Playground choice">
+                  {([
+                    ["expression", "Your expression"],
+                    ["riemann", "Riemann sums"],
+                    ["modular", "Modular circle"],
+                    ["binomial", "Binomial shape"],
+                    ["matrix", "Matrix transformation"],
+                  ] as const).map(([id, label]) => (
+                    <button key={id} className="chip" aria-pressed={exploreTab === id} onClick={() => setExploreTab(id)}>{label}</button>
+                  ))}
+                </div>
+                {exploreTab === "riemann" && <RiemannWidget />}
+                {exploreTab === "modular" && <ModularWidget />}
+                {exploreTab === "binomial" && <BinomialWidget />}
+                {exploreTab === "matrix" && <MatrixWidget />}
+                {exploreTab === "expression" && <p className="muted">The graph above traces your expression. Hover it or focus it and use the arrow keys; the gold dashed line is the tangent at the traced point.</p>}
               </section>
             )}
 
@@ -623,7 +1160,72 @@ export default function Home() {
                 </p>
                 <p className="evidence">Evidence: {solution.verification_evidence}</p>
                 {solution.assumptions.map((a) => <p key={a} className="evidence">Assumption: {a}</p>)}
+                <div className="row" style={{ marginBottom: "0.4rem" }}>
+                  {solution.result_str && solution.operation !== "matrix" && (
+                    <button className="secondary" onClick={useResultAsProblem}>Use result as a new problem</button>
+                  )}
+                  <button className="secondary" onClick={practiceSimilar} disabled={busy}>Practice similar problems</button>
+                </div>
+                {solvePoints.length > 1 && solution.operation !== "matrix" && (
+                  <>
+                    <h3>Graph</h3>
+                    <Plot points={solvePoints} />
+                  </>
+                )}
                 <h3>Derivation</h3>
+                {solution.steps.length > 0 && (
+                  <div className="scrubber" aria-label="Derivation step controls">
+                    <button className="secondary" disabled={stepIndex <= 0} onClick={() => { setStepIndex(Math.max(0, stepIndex - 1)); setPredictPending(false); }}>← Prev</button>
+                    {mode === "solve" && (
+                      <button className="secondary" disabled={stepIndex >= solution.steps.length && !playing} onClick={() => { if (stepIndex >= solution.steps.length) setStepIndex(0); setPlaying(!playing); }}>
+                        {playing ? "Pause" : stepIndex >= solution.steps.length ? "Replay" : "Play"}
+                      </button>
+                    )}
+                    <input
+                      type="range" min={0} max={solution.steps.length} step={1} value={stepIndex}
+                      disabled={mode === "learn"}
+                      aria-label="Number of derivation steps shown"
+                      onChange={(e) => { setStepIndex(Number(e.target.value)); setPlaying(false); }}
+                    />
+                    <span className="muted">Step {stepIndex} of {solution.steps.length}</span>
+                    <button
+                      className="secondary" disabled={stepIndex >= solution.steps.length}
+                      onClick={() => {
+                        if (mode === "learn") { setPredictPending(true); setPredictWrong([]); }
+                        else setStepIndex(Math.min(solution.steps.length, stepIndex + 1));
+                      }}
+                    >
+                      {mode === "learn" ? "Predict next →" : "Next →"}
+                    </button>
+                  </div>
+                )}
+                {predictPending && mode === "learn" && stepIndex < solution.steps.length && (
+                  <div className="predict-card" role="group" aria-label="Predict the next rule">
+                    <strong>Predict first:</strong> which rule produces the next step?
+                    <div className="chips" style={{ marginTop: "0.5rem", marginBottom: 0 }}>
+                      {predictChoices.map((choice) => (
+                        <button
+                          key={choice}
+                          className="chip"
+                          disabled={predictWrong.includes(choice)}
+                          aria-pressed={predictWrong.includes(choice)}
+                          onClick={() => {
+                            if (choice === solution.steps[stepIndex].rule) {
+                              setStepIndex(Math.min(solution.steps.length, stepIndex + 1));
+                              setPredictPending(false);
+                              setPredictWrong([]);
+                            } else {
+                              setPredictWrong((w) => [...w, choice]);
+                            }
+                          }}
+                        >
+                          {choice.replace(/[$]/g, "")}
+                        </button>
+                      ))}
+                    </div>
+                    {predictWrong.length > 0 && <p className="muted" style={{ marginBottom: 0 }}>Not that one. Look at the shape of the current expression, then try again.</p>}
+                  </div>
+                )}
                 <div className="timeline">
                   {visibleSteps.map((s, i) => (
                     <div className="timeline-step" key={i}>
@@ -636,8 +1238,8 @@ export default function Home() {
                     </div>
                   ))}
                 </div>
-                {mode === "learn" && revealed < solution.steps.length && (
-                  <p className="muted">Further steps stay hidden until you reveal them.</p>
+                {mode === "learn" && stepIndex < solution.steps.length && (
+                  <p className="muted">Further steps stay hidden. Predict the rule to reveal each one.</p>
                 )}
               </section>
             )}
@@ -751,7 +1353,7 @@ export default function Home() {
                   <p className="lede">Computational searches are labelled as observations. A finite search is never presented as a proof.</p>
                   <h3>abc triples</h3>
                   <label className="field"><span>Bound for c</span><input type="number" value={abcBound} onChange={(e) => setAbcBound(Number(e.target.value))} /></label>
-                  <button className="secondary" disabled={busy} onClick={async () => { setBusy(true); try { setAbcResult(await postJson("/api/research/abc", { bound: abcBound })); } catch (e: any) { setError(e.message); } finally { setBusy(false); } }}>Search abc triples</button>
+                  <button className="secondary" disabled={busy} onClick={async () => { setBusy(true); try { setAbcResult(await postJson("/api/research/abc", { bound: abcBound })); bumpStats({ research: 1 }); } catch (e: any) { setError(e.message); } finally { setBusy(false); } }}>Search abc triples</button>
                   {abcResult && (
                     <div>
                       <p><strong>{abcResult.status_label}</strong></p>
@@ -772,7 +1374,7 @@ export default function Home() {
                     <label className="field"><span>Exponent</span><input type="number" value={dioExp} onChange={(e) => setDioExp(Number(e.target.value))} /></label>
                     <label className="field"><span>Bound</span><input type="number" value={dioBound} onChange={(e) => setDioBound(Number(e.target.value))} /></label>
                   </div>
-                  <button className="secondary" disabled={busy} onClick={async () => { setBusy(true); try { setDioResult(await postJson("/api/research/diophantine", { exponent: dioExp, bound: dioBound })); } catch (e: any) { setError(e.message); } finally { setBusy(false); } }}>Search x^p + y^p = z^p</button>
+                  <button className="secondary" disabled={busy} onClick={async () => { setBusy(true); try { setDioResult(await postJson("/api/research/diophantine", { exponent: dioExp, bound: dioBound })); bumpStats({ research: 1 }); } catch (e: any) { setError(e.message); } finally { setBusy(false); } }}>Search x^p + y^p = z^p</button>
                   {dioResult && (
                     <div>
                       <p><strong>{dioResult.status_label}</strong></p>
@@ -889,12 +1491,62 @@ export default function Home() {
               </div>
             </section>
 
+            <section className="panel" aria-label="Daily challenge">
+              <h3>Today&apos;s challenge</h3>
+              {daily ? (
+                <>
+                  <p className="muted" style={{ marginTop: 0 }}>{daily.date} · {daily.topic} · 3 questions, same set for everyone today.</p>
+                  <button
+                    className="secondary" disabled={busy}
+                    onClick={async () => {
+                      setExamTopic(daily.topic);
+                      setMode("exam");
+                      setError("");
+                      try {
+                        const seed = Number(String(daily.date).replace(/-/g, ""));
+                        await generateExam(daily.topic, 3, "medium", seed);
+                      } catch (e: any) { setError(e.message); }
+                    }}
+                  >
+                    Open today&apos;s 3 questions
+                  </button>
+                </>
+              ) : (
+                <p className="muted">Daily challenge unavailable (backend offline).</p>
+              )}
+            </section>
+
             <section className="panel" aria-label="Your progress">
               <h3>Your progress</h3>
+              <p className="muted" style={{ marginTop: 0 }}>
+                Course mastery: <strong>{courseMasteryPct}%</strong> of supported topics at Proficient or Verified.
+                Active today counts days with at least one verified solve, correct check, or scored exam.
+              </p>
+              <div className="week-dots" aria-label={`Active ${streakDays} days in a row`}>
+                {Array.from({ length: 7 }, (_, i) => {
+                  const d = new Date();
+                  d.setDate(d.getDate() - (6 - i));
+                  const iso = d.toISOString().slice(0, 10);
+                  return <span key={iso} className={activityDates.includes(iso) ? "week-dot on" : "week-dot"} title={iso} />;
+                })}
+                <span className="muted">{streakDays > 0 ? `${streakDays} day${streakDays === 1 ? "" : "s"} active` : "no active streak yet"}</span>
+              </div>
+              <div className="stamps" aria-label="Stamps">
+                {stamps.map((s) => (
+                  <span key={s.label} className={s.earned ? "stamp earned" : "stamp"} title={s.earned ? "Earned" : "Not yet earned"}>{s.label}</span>
+                ))}
+              </div>
               {!mastery && <p className="muted">No attempts recorded yet. Generate an exam and submit it.</p>}
               {mastery && Object.keys(mastery.topics || {}).length === 0 && <p className="muted">No attempts recorded yet.</p>}
               {mastery && Object.entries(mastery.topics || {}).map(([topic, v]: any) => (
-                <p key={topic}>{topic}: {v.correct}/{v.attempts} correct ({Math.round(v.score * 100)}%)</p>
+                <div key={topic} className="level-row">
+                  <div className="level-head">
+                    <span>{topic}</span>
+                    <span className="badge numeric">{masteryLevel(v.score, v.attempts)}</span>
+                  </div>
+                  <div className="level-bar"><span style={{ width: `${Math.round(v.score * 100)}%` }} /></div>
+                  <div className="muted">{v.correct}/{v.attempts} correct</div>
+                </div>
               ))}
               {mastery?.recommendations?.length > 0 && (
                 <>
@@ -902,6 +1554,7 @@ export default function Home() {
                   {mastery.recommendations.map((r: any) => <p key={r.id}>{r.title} ({r.reason})</p>)}
                 </>
               )}
+              <p className="muted">Keys: 1 to 7 switch modes, Cmd/Ctrl+Enter runs, arrow keys scrub steps.</p>
             </section>
           </aside>
         </div>
