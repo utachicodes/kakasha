@@ -7,15 +7,21 @@ returned only by the Lean adapter after a successful kernel check.
 """
 from __future__ import annotations
 
+import json
 import os
+import secrets
 import shutil
+import threading
+import time
+import zlib
+from collections import deque
 
 import sympy
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import assess, engines, knowledge, lean_engine, research, solver, store, tutor
+from . import assess, auth, engines, knowledge, lean_engine, research, solver, store, tutor
 from .expr import ExpressionError
 from .latex import convert_latex
 
@@ -37,6 +43,63 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+
+
+class RateLimiter:
+    """Sliding-window per-key limiter (best effort per process instance)."""
+
+    def __init__(self, limit_per_minute: int = 300, window_seconds: float = 60.0):
+        self.limit = limit_per_minute
+        self.window = window_seconds
+        self._hits: dict = {}
+        self._lock = threading.Lock()
+
+    def allow(self, key: str, now: float | None = None) -> bool:
+        now = time.time() if now is None else now
+        with self._lock:
+            dq = self._hits.setdefault(key, deque())
+            cutoff = now - self.window
+            while dq and dq[0] <= cutoff:
+                dq.popleft()
+            if len(dq) >= self.limit:
+                return False
+            dq.append(now)
+            return True
+
+
+def _rate_limit() -> int:
+    try:
+        return max(10, int(os.environ.get("RATE_LIMIT_PER_MINUTE", "300")))
+    except ValueError:
+        return 300
+
+
+_rate_limiter = RateLimiter(_rate_limit())
+
+
+@app.middleware("http")
+async def _rate_limit_middleware(request, call_next):
+    if request.url.path == "/health":
+        return await call_next(request)
+    client = request.client.host if request.client else "unknown"
+    if not _rate_limiter.allow(client):
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "rate limit exceeded; slow down and retry shortly"},
+            headers={"Retry-After": "60"},
+        )
+    return await call_next(request)
+
+
+def _request_uid(request, fallback: str) -> str:
+    header = request.headers.get("authorization", "") if request is not None else ""
+    if header.lower().startswith("bearer "):
+        uid = auth.user_id_for_token(header[7:].strip())
+        if uid:
+            return uid
+    return fallback or "anonymous"
 
 
 @app.middleware("http")
@@ -124,6 +187,21 @@ class ProveRequest(BaseModel):
     theorem_id: str
 
 
+class AuthRequest(BaseModel):
+    email: str
+    password: str
+
+
+class ShareRequest(BaseModel):
+    payload: dict
+
+
+class ErrorReportRequest(BaseModel):
+    message: str
+    url: str = ""
+    user_id: str = "anonymous"
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "kakasha-backend", "sympy": sympy.__version__}
@@ -183,7 +261,7 @@ def convert_latex_endpoint(req: ConvertLatexRequest):
 
 
 @app.post("/api/solve")
-def solve(req: SolveRequest):
+def solve(req: SolveRequest, request: Request):
     try:
         expression = req.expression
         operation = req.operation
@@ -236,7 +314,7 @@ def solve(req: SolveRequest):
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"computation failed: {exc}") from exc
     payload = sol.to_dict()
-    store.record_solve(req.user_id, sol.operation, sol.classification,
+    store.record_solve(_request_uid(request, req.user_id), sol.operation, sol.classification,
                        req.latex or expression or str(req.matrix), sol.result_str or sol.result_latex,
                        sol.verification_status)
     return payload
@@ -284,12 +362,13 @@ def generate(req: GenerateRequest):
 
 
 @app.post("/api/grade")
-def grade(req: GradeRequest):
-    result = assess.grade(req.question_ids, req.answers, req.user_id)
+def grade(req: GradeRequest, request: Request):
+    uid = _request_uid(request, req.user_id)
+    result = assess.grade(req.question_ids, req.answers, uid)
     for row in result["results"]:
         if "topic" in row:
-            store.record_attempt(req.user_id, row["topic"], bool(row.get("correct")))
-    m = store.mastery(req.user_id)
+            store.record_attempt(uid, row["topic"], bool(row.get("correct")))
+    m = store.mastery(uid)
     result["recommendations"] = knowledge.recommend_next(m["topics"])
     return result
 
@@ -342,10 +421,108 @@ def daily_challenge():
 
 
 @app.get("/api/mastery/{user_id}")
-def get_mastery(user_id: str):
-    m = store.mastery(user_id)
+def get_mastery(user_id: str, request: Request):
+    uid = _request_uid(request, user_id)
+    m = store.mastery(uid)
     m["recommendations"] = knowledge.recommend_next(m["topics"])
     return m
+
+
+@app.post("/api/auth/signup")
+def signup(req: AuthRequest):
+    try:
+        uid, token = auth.register(req.email, req.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=409, detail="could not create account") from exc
+    return {"token": token, "user_id": f"u{uid}", "email": req.email.strip().lower()}
+
+
+@app.post("/api/auth/login")
+def login(req: AuthRequest):
+    got = auth.authenticate(req.email, req.password)
+    if got is None:
+        raise HTTPException(status_code=401, detail="invalid email or password")
+    uid, token = got
+    return {"token": token, "user_id": f"u{uid}", "email": req.email.strip().lower()}
+
+
+@app.get("/api/auth/me")
+def me(request: Request):
+    uid = _request_uid(request, "")
+    if not uid.startswith("u"):
+        raise HTTPException(status_code=401, detail="not authenticated")
+    row = store.get_user_by_id(int(uid[1:]))
+    if row is None:
+        raise HTTPException(status_code=401, detail="not authenticated")
+    return {"user_id": uid, "email": row["email"]}
+
+
+@app.post("/api/share")
+def create_share(req: ShareRequest):
+    payload_json = json.dumps(req.payload)
+    if len(payload_json) > 10000:
+        raise HTTPException(status_code=422, detail="share payload too large")
+    for _ in range(5):
+        code = secrets.token_urlsafe(6)[:8]
+        if store.create_share(code, payload_json):
+            return {"code": code, "path": f"/api/share/{code}"}
+    raise HTTPException(status_code=500, detail="could not allocate share code")
+
+
+@app.get("/api/share/{code}")
+def get_share(code: str):
+    row = store.get_share(code)
+    if row is None:
+        raise HTTPException(status_code=404, detail="unknown share code")
+    return {"code": code, "payload": json.loads(row["payload_json"]), "created_at": row["created_at"]}
+
+
+@app.get("/api/review-queue/{user_id}")
+def review_queue(user_id: str, request: Request):
+    uid = _request_uid(request, user_id)
+    now = time.time()
+    due = []
+    for row in store.topic_attempt_stats(uid):
+        topic = row["topic"]
+        attempts = int(row["n"])
+        correct = int(row["c"] or 0)
+        score = correct / attempts if attempts else 0.0
+        last_at = float(row["last_at"] or now)
+        if score >= 0.8:
+            interval_days = 7
+        elif score >= 0.5:
+            interval_days = 3
+        else:
+            interval_days = 1
+        days_since = (now - last_at) / 86400.0
+        if days_since < interval_days:
+            continue
+        entry = {
+            "topic": topic,
+            "score": round(score, 3),
+            "attempts": attempts,
+            "interval_days": interval_days,
+            "days_since": round(days_since, 2),
+            "reason": f"last practised {days_since:.1f} days ago (interval {interval_days} days at {round(score * 100)}%)",
+        }
+        if topic in assess.TOPIC_TO_GENERATOR:
+            seed = zlib.crc32(f"{topic}:{uid}".encode()) & 0x7FFFFFFF
+            questions, ids = assess.generate(topic, "medium", 1, seed)
+            entry["question"] = questions[0]
+            entry["question_id"] = ids[0]
+        due.append(entry)
+    due.sort(key=lambda e: -e["days_since"])
+    return {"user_id": uid, "due": due}
+
+
+@app.post("/api/errors")
+def report_error(req: ErrorReportRequest, request: Request):
+    if not req.message.strip():
+        raise HTTPException(status_code=422, detail="message is required")
+    err_id = store.record_error(req.message, req.url, _request_uid(request, req.user_id))
+    return {"stored": True, "id": err_id}
 
 
 @app.get("/api/killer-demo")
