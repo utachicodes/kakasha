@@ -40,6 +40,7 @@ class SolveRequest(BaseModel):
     ode_dependent: str = "y"
     ode_x0: str = ""
     ode_y0: str = ""
+    series_terms: int = 6
     matrix: list | None = None
     matrix_operation: str | None = None
     user_id: str = "anonymous"
@@ -198,6 +199,8 @@ def solve(req: SolveRequest):
             sol = solver.solve_summation(expression, variable, lower or "0", upper or "oo")
         elif operation == "ode":
             sol = solver.solve_ode(req.ode_rhs or expression, variable, req.ode_dependent, req.ode_x0, req.ode_y0)
+        elif operation == "series_expand":
+            sol = solver.solve_series_expansion(expression, variable, limit_point or "0", req.series_terms)
         else:
             sol = solver.solve_expression(expression, operation, variable)
     except ExpressionError as exc:
@@ -295,6 +298,19 @@ def research_diophantine(req: DiophantineRequest):
         return research.diophantine_search(req.exponent, req.bound)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/daily-challenge")
+def daily_challenge():
+    """Deterministic daily set: same date, same questions, for every user."""
+    import datetime
+
+    today = datetime.date.today()
+    topics = ["calculus-1", "calculus-2", "linear-algebra", "probability", "algebra"]
+    topic = topics[today.toordinal() % len(topics)]
+    seed = int(today.strftime("%Y%m%d"))
+    questions, ids = assess.generate(topic, "medium", 3, seed)
+    return {"date": today.isoformat(), "topic": topic, "questions": questions, "question_ids": ids}
 
 
 @app.get("/api/mastery/{user_id}")

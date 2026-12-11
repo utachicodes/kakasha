@@ -9,6 +9,7 @@ from app.solver import (
     solve_definite_integral,
     solve_expression,
     solve_ode,
+    solve_series_expansion,
     solve_summation,
 )
 
@@ -119,3 +120,29 @@ def test_gap_group_order_cross_checked():
     assert out["available"] is True
     assert out["order"] == 120
     assert out["verification_status"] == "exact_symbolic_verified"
+
+
+def test_series_expansion_maclaurin_sin():
+    sol = solve_series_expansion("sin(x)", "x", "0", 6)
+    assert sol.verification_status == "numerically_checked"
+    assert "- x**3/6 + x" in sol.result_str
+    assert "x**5/120" in sol.result_str
+
+
+def test_series_expansion_exp_terms():
+    sol = solve_series_expansion("exp(x)", "x", "0", 4)
+    assert "x**3/6" in sol.result_str
+
+
+def test_daily_challenge_deterministic():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    client = TestClient(app)
+    first = client.get("/api/daily-challenge").json()
+    second = client.get("/api/daily-challenge").json()
+    assert len(first["questions"]) == 3
+    assert [q["prompt_text"] for q in first["questions"]] == [q["prompt_text"] for q in second["questions"]]
+    for q in first["questions"]:
+        assert "_correct_choice" not in q
