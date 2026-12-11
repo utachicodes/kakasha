@@ -145,6 +145,31 @@ docker-compose.yml
 - `GET /api/mastery/{user_id}` attempts, scores, recommendations
 - `GET /api/killer-demo` the five demonstration problems
 
+## Deployment
+
+Production runs on Vercel under the utachi.website zone:
+
+- Frontend: https://kakasha.utachi.website (Vercel project `kakasha`, root directory `frontend/`)
+- Backend API: https://kakasha-api.vercel.app (Vercel project `kakasha-api`, root directory `backend/`, Python serverless entry in `backend/api/index.py`)
+- Database: Neon Postgres via the `DATABASE_URL` environment variable on the backend project. Without it, the backend falls back to SQLite (locally, or `/tmp` on serverless).
+
+Environment variables:
+
+| Variable | Where | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_API_URL` | frontend project | Backend base URL baked in at build time |
+| `DATABASE_URL` | backend project | Neon Postgres connection string |
+| `CORS_ORIGINS` | backend project (optional) | Extra comma separated browser origins |
+
+Redeploy after merging to main:
+
+```
+cd backend && vercel --prod
+cd ../frontend && vercel --prod
+```
+
+The deployed API is the slim serverless build (see `backend/requirements.txt`): SymPy computation and Neon persistence work as on the server described above, while PARI/GP, GAP, Lean, and SciPy are not present in the function environment and report unavailable. Run the Docker or local install for the full engine set.
+
 ## License
 
 MIT. See LICENSE.
