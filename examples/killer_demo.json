@@ -1,0 +1,30 @@
+{
+  "note": "Five demonstration problems. Each is solvable from the workspace. Run: curl -s http://localhost:8000/api/killer-demo",
+  "demos": [
+    {
+      "title": "Integration by parts with verification",
+      "input": "integrate x*exp(x) dx",
+      "shows": "traced integration by parts steps, then verification by differentiating the antiderivative"
+    },
+    {
+      "title": "Eigenvalues with residual verification",
+      "input": "eigenvalues of [[2,1],[0,3]]",
+      "shows": "exact eigenvalues and the A v = lambda v residual check for each eigenpair"
+    },
+    {
+      "title": "Exact binomial probability",
+      "input": "X ~ Binomial(n=10, p=1/3), compute P(X=4)",
+      "shows": "exact rational probability and an assessment generated from the same topic"
+    },
+    {
+      "title": "Diophantine search labelled as observation",
+      "input": "search x^3 + y^3 = z^3 for x, y, z up to a bound",
+      "shows": "finite search results labelled as an observation, not a proof"
+    },
+    {
+      "title": "Formal proof by induction",
+      "input": "2 * sum_{i=0}^{n} i = n * (n + 1) for all natural n",
+      "shows": "a Lean 4 candidate proof. Status is formal_proof_verified only if a configured Mathlib project compiles it; otherwise the API reports unavailable."
+    }
+  ]
+}

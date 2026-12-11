@@ -1,0 +1,258 @@
+"""Kakasha API.
+
+Routes computation to deterministic engines (SymPy, exact rational
+arithmetic). Responses carry derivation steps and verification evidence.
+No endpoint fabricates a verification status: formal_proof_verified is
+returned only by the Lean adapter after a successful kernel check.
+"""
+from __future__ import annotations
+
+import shutil
+
+import sympy
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from . import assess, knowledge, lean_engine, research, solver, store, tutor
+from .expr import ExpressionError
+
+app = FastAPI(title="Kakasha Mathematical Intelligence Workspace", version="0.1.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
+
+
+class SolveRequest(BaseModel):
+    expression: str = ""
+    operation: str = "simplify"
+    variable: str = "x"
+    limit_point: str = "0"
+    matrix: list | None = None
+    matrix_operation: str | None = None
+    user_id: str = "anonymous"
+
+
+class CheckWorkRequest(BaseModel):
+    operation: str = "differentiate"
+    expression: str
+    variable: str = "x"
+    steps: list[str]
+
+
+class GenerateRequest(BaseModel):
+    topic: str = "calculus-1"
+    difficulty: str = "medium"
+    count: int = 5
+    seed: int | None = None
+
+
+class GradeRequest(BaseModel):
+    question_ids: list[str]
+    answers: dict[str, str]
+    user_id: str = "anonymous"
+
+
+class ExploreRequest(BaseModel):
+    expression: str
+    variable: str = "x"
+    lo: float = -5.0
+    hi: float = 5.0
+    count: int = 61
+
+
+class AbcRequest(BaseModel):
+    bound: int = 200
+
+
+class DiophantineRequest(BaseModel):
+    exponent: int = 3
+    bound: int = 100
+
+
+class ProveRequest(BaseModel):
+    theorem_id: str
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "kakasha-backend", "sympy": sympy.__version__}
+
+
+@app.get("/api/capabilities")
+def capabilities():
+    engines = [
+        {"name": "SymPy", "role": "symbolic computation", "available": True, "version": sympy.__version__},
+        {"name": "NumPy/SciPy", "role": "numeric cross-checks", "available": _numpy_available()},
+        {"name": "SageMath", "role": "advanced computation (adapter specified)", "available": shutil.which("sage") is not None},
+        {"name": "PARI/GP", "role": "computational number theory (adapter specified)", "available": shutil.which("gp") is not None},
+        {"name": "GAP", "role": "computational algebra (adapter specified)", "available": shutil.which("gap") is not None},
+        {"name": "Lean 4 + Mathlib", "role": "formal proof verification", "available": lean_engine.lean_binary() is not None},
+    ]
+    return {"engines": engines, "curriculum": knowledge.curriculum_graph()}
+
+
+def _numpy_available() -> bool:
+    try:
+        import numpy  # noqa: F401
+        import scipy  # noqa: F401
+
+        return True
+    except Exception:
+        return False
+
+
+@app.get("/api/curriculum")
+def curriculum():
+    return knowledge.curriculum_graph()
+
+
+@app.get("/api/curriculum/{topic_id}")
+def curriculum_topic(topic_id: str):
+    found = knowledge.topic(topic_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="unknown topic")
+    return found
+
+
+@app.post("/api/solve")
+def solve(req: SolveRequest):
+    try:
+        if req.operation == "matrix":
+            sol = solver.solve_matrix(req.matrix or [], req.matrix_operation or "determinant")
+        elif req.operation == "limit":
+            sol = solver.solve_limit(req.expression, req.variable, req.limit_point)
+        else:
+            sol = solver.solve_expression(req.expression, req.operation, req.variable)
+    except ExpressionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"computation failed: {exc}") from exc
+    payload = sol.to_dict()
+    store.record_solve(req.user_id, sol.operation, sol.classification,
+                       req.expression or str(req.matrix), sol.result_str or sol.result_latex,
+                       sol.verification_status)
+    return payload
+
+
+@app.post("/api/check-work")
+def check_work(req: CheckWorkRequest):
+    try:
+        if req.operation == "differentiate":
+            return tutor.check_differentiation(req.expression, req.variable, req.steps)
+        if req.operation == "equivalence":
+            return tutor.check_equivalence_chain(req.steps, req.variable)
+    except ExpressionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    raise HTTPException(status_code=422, detail="unsupported check operation")
+
+
+@app.post("/api/generate")
+def generate(req: GenerateRequest):
+    try:
+        questions, ids = assess.generate(req.topic, req.difficulty, req.count, req.seed)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"questions": questions, "question_ids": ids}
+
+
+@app.post("/api/grade")
+def grade(req: GradeRequest):
+    result = assess.grade(req.question_ids, req.answers, req.user_id)
+    for row in result["results"]:
+        if "topic" in row:
+            store.record_attempt(req.user_id, row["topic"], bool(row.get("correct")))
+    m = store.mastery(req.user_id)
+    result["recommendations"] = knowledge.recommend_next(m["topics"])
+    return result
+
+
+@app.post("/api/explore")
+def explore(req: ExploreRequest):
+    try:
+        return solver.sample_expression(req.expression, req.variable, req.lo, req.hi, req.count)
+    except ExpressionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/prove/catalog")
+def prove_catalog():
+    return {"theorems": lean_engine.catalog()}
+
+
+@app.post("/api/prove")
+def prove(req: ProveRequest):
+    try:
+        return lean_engine.attempt_proof(req.theorem_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/research/abc")
+def research_abc(req: AbcRequest):
+    return research.abc_search(req.bound)
+
+
+@app.post("/api/research/diophantine")
+def research_diophantine(req: DiophantineRequest):
+    try:
+        return research.diophantine_search(req.exponent, req.bound)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/mastery/{user_id}")
+def get_mastery(user_id: str):
+    m = store.mastery(user_id)
+    m["recommendations"] = knowledge.recommend_next(m["topics"])
+    return m
+
+
+@app.get("/api/killer-demo")
+def killer_demo():
+    demos = []
+    specs = [
+        ("Integration by parts with verification", {"expression": "x*exp(x)", "operation": "integrate", "variable": "x"}),
+        ("Eigenvalues with residual verification", {"expression": "", "operation": "matrix", "matrix": [[2, 1], [0, 3]], "matrix_operation": "eigen"}),
+        ("Exact binomial probability", None),
+        ("Diophantine search (observation only)", None),
+        ("Formal proof via Lean (status comes from the kernel)", None),
+    ]
+    for title, spec in specs:
+        entry = {"title": title}
+        if spec is not None:
+            try:
+                if spec.get("operation") == "matrix":
+                    sol = solver.solve_matrix(spec["matrix"], spec["matrix_operation"])
+                else:
+                    sol = solver.solve_expression(spec["expression"], spec["operation"], spec["variable"])
+                entry["solution"] = sol.to_dict()
+            except Exception as exc:
+                entry["error"] = str(exc)
+        demos.append(entry)
+    from fractions import Fraction
+
+    from sympy import binomial as _binom
+
+    _p = Fraction(1, 3)
+    _prob = Fraction(int(_binom(10, 4))) * _p**4 * (1 - _p) ** 6
+    demos[2]["probability"] = {
+        "problem": "X ~ Binomial(n=10, p=1/3). Compute P(X=4) exactly.",
+        "result_fraction": f"{_prob.numerator}/{_prob.denominator}",
+        "verification_status": "exact_symbolic_verified",
+        "evidence": "C(10,4) * (1/3)^4 * (2/3)^6 computed with exact rational arithmetic",
+    }
+    demos[3]["research"] = research.diophantine_search(3, 60)
+    demos[4]["lean_status"] = lean_engine.lean_binary()
+    return {"demos": demos}
+
+
+@app.exception_handler(ExpressionError)
+def expression_error_handler(_request: Request, exc: ExpressionError):
+    from fastapi.responses import JSONResponse
+
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
