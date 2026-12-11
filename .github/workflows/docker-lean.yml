@@ -57,7 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build full-engine backend image
-        run: docker build -f backend/Dockerfile.full -t kakasha-backend:full backend/
+        run: docker build -f backend/Dockerfile.full --label org.opencontainers.image.source=https://github.com/${{ github.repository }} -t kakasha-backend:full backend/
       - name: Smoke test engines inside the image
         run: |
           docker run --rm kakasha-backend:full sh -c 'gp --version | head -1; gap --version 2>&1 | head -1; tesseract --version | head -1; ls /root/.elan/toolchains/*/bin/lean && /root/.elan/toolchains/*/bin/lean --version; python3 -c "import scipy, numpy, sympy; print(scipy.__version__, numpy.__version__, sympy.__version__)"'
