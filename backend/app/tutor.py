@@ -8,7 +8,7 @@ guessing.
 """
 from __future__ import annotations
 
-from sympy import Mul, diff, simplify
+from sympy import Mul, simplify
 
 from .expr import parse_expression
 from .solver import derivative_steps_expected
@@ -23,11 +23,7 @@ def _is_zero(expr) -> bool:
 
 def check_differentiation(expression: str, variable: str, student_steps: list):
     expr = parse_expression(expression, variable)
-    from sympy import Symbol
 
-    var = expr.free_symbols.pop() if False else None
-    syms = [s for s in expr.free_symbols if str(s) == variable]
-    var = syms[0] if syms else sorted(expr.free_symbols, key=lambda s: s.name)[0]
     expected_latex, correct = derivative_steps_expected(expression, variable)
     parsed_steps = []
     for s in student_steps:

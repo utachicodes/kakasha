@@ -306,7 +306,7 @@ def local_dict(variable: str | None = None) -> dict:
     d["lambda_"] = Symbol("lambda")
     for _g in GREEK_NAMES:
         d[_g] = Symbol(_g)
-    from sympy import pi, oo
+    from sympy import oo, pi
 
     d["pi"] = pi
     d["oo"] = oo
