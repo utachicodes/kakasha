@@ -8,7 +8,6 @@ truth in this codebase; there is no LLM call in the computation path.
 """
 from __future__ import annotations
 
-import random
 from dataclasses import dataclass, field
 
 from sympy import (
@@ -16,7 +15,6 @@ from sympy import (
     Eq,
     Integral,
     Matrix,
-    Rational,
     S,
     Symbol,
     diff,
@@ -26,7 +24,6 @@ from sympy import (
     limit,
     simplify,
     solveset,
-    sqrt,
     trigsimp,
 )
 
@@ -364,7 +361,6 @@ def solve_expression(expression: str, operation: str, variable: str | None = "x"
                         steps, status, ev, assumptions)
 
     if operation == "limit":
-        point = Symbol("x0")
         # Syntax used by callers: expression may embed "->": handled in API layer
         # by passing limit_point separately. Here variable tends to 0 if the
         # caller did not supply a point via solve_limit.
@@ -430,7 +426,6 @@ def solve_definite_integral(expression: str, variable: str, lower_text: str, upp
     try:
         exact_val = float(result.evalf())
         lo_f, hi_f = float(lo.evalf()), float(hi.evalf())
-        f = expr.subs(var, Symbol("_t"))
         # Composite Simpson rule for finite intervals; SciPy quad otherwise.
         if lo_f == lo_f and hi_f == hi_f and abs(lo_f) != float("inf") and abs(hi_f) != float("inf"):
             n = 4000
@@ -507,7 +502,7 @@ def solve_summation(expression: str, index_variable: str, lower_text: str, upper
 
 def solve_ode(rhs_expression: str, variable: str = "x", dependent: str = "y",
               x0_text: str = "", y0_text: str = "") -> Solution:
-    from sympy import Derivative, Function, dsolve
+    from sympy import Function, dsolve
 
     var = Symbol(variable)
     dep_sym = Symbol(dependent)
@@ -701,7 +696,8 @@ def solve_fourier(expression: str, variable: str, inverse: bool = False) -> Solu
 def solve_optimize(expression: str, variables_text: str) -> Solution:
     import re as _re
 
-    from sympy import hessian, solve as sym_solve
+    from sympy import hessian
+    from sympy import solve as sym_solve
 
     names = [v.strip() for v in (variables_text or "x").split(",") if v.strip()]
     if not (1 <= len(names) <= 4) or any(not _re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", n) for n in names):
@@ -906,7 +902,9 @@ def stats_query(distribution: str, kind: str, params: dict, x_text: str = "") ->
     numeric = None
     evidence = ""
     if distribution == "normal":
-        from sympy import erf, exp as _exp, pi as _pi, sqrt as _sqrt
+        from sympy import exp as _exp
+        from sympy import pi as _pi
+        from sympy import sqrt as _sqrt
 
         mu = num("mu", 0)
         sigma = num("sigma", 1)
@@ -1024,13 +1022,15 @@ def stats_query(distribution: str, kind: str, params: dict, x_text: str = "") ->
 
 
 def _erf_term(x_sym, mu, sigma):
-    from sympy import erf, sqrt as _sqrt
+    from sympy import erf
+    from sympy import sqrt as _sqrt
 
     return (erf((x_sym - mu) / (sigma * _sqrt(2))) + 1) / 2
 
 
 def _exp_s(lam, k):
-    from sympy import exp as _e, factorial as _fact
+    from sympy import exp as _e
+    from sympy import factorial as _fact
 
     return _e(-lam) * lam**k / _fact(k)
 

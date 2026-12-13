@@ -6,13 +6,11 @@ that finds no counterexample inside a bound is an observation, not a proof.
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 
 
 def _radical(n: int) -> int:
     m = n
     out = 1
-    p = 2
     x = m
     primes = []
     d = 2

@@ -14,6 +14,8 @@ jobs:
           python-version: "3.12"
       - name: Install backend with test dependencies
         run: pip install -e "backend[dev]"
+      - name: Lint backend (ruff)
+        run: ruff check backend/app backend/tests
       - name: Run backend tests
         working-directory: backend
         run: python -m pytest tests -q

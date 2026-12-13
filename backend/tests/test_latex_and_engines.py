@@ -1,8 +1,14 @@
-import shutil
 
 import pytest
 
-from app.engines import _parse_sage_factors, gap_available, pari_available, pari_op, sage_available, sage_op
+from app.engines import (
+    _parse_sage_factors,
+    gap_available,
+    pari_available,
+    pari_op,
+    sage_available,
+    sage_op,
+)
 from app.expr import ExpressionError, parse_expression
 from app.latex import convert_latex
 from app.solver import (
