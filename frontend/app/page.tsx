@@ -212,9 +212,12 @@ function Tex({ latex, block = false }: { latex: string; block?: boolean }) {
     try {
       return katex.renderToString(latex || "", { displayMode: block, throwOnError: false });
     } catch {
-      return latex;
+      return null;
     }
   }, [latex, block]);
+  // KaTeX failure path: render the raw string as a React text node (escaped
+  // by React). Never inject unescaped LaTeX via dangerouslySetInnerHTML.
+  if (html === null) return <span>{latex}</span>;
   return <span dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
@@ -247,7 +250,14 @@ async function postJson(path: string, body: unknown, extraHeaders: Record<string
     headers: { "Content-Type": "application/json", ...extraHeaders },
     body: JSON.stringify(body),
   });
-  const data = await res.json();
+  const text = await res.text();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- API response shape is backend-defined, callers index freely
+  let data: any = {};
+  try {
+    data = JSON.parse(text) as typeof data;
+  } catch {
+    // Non-JSON body (e.g. a proxy 502 HTML page): fall through to the status error below.
+  }
   if (!res.ok) throw new Error(data.detail || `request failed (${res.status})`);
   return data;
 }
