@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-
-const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+import { API_BASE } from "@/lib/env";
 
 /**
  * Registers the service worker (production builds only) and forwards
@@ -18,7 +17,7 @@ export default function PwaClient() {
     }
     function report(message: string) {
       try {
-        fetch(`${API}/api/errors`, {
+        fetch(`${API_BASE}/api/errors`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           keepalive: true,
