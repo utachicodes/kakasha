@@ -1,6 +1,7 @@
 "use client";
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import type { MathfieldElement, VirtualKeyboardInterface } from "mathlive";
 import "mathlive/fonts.css";
 
 export type MathEditorHandle = {
@@ -25,7 +26,7 @@ const MathEditor = forwardRef<MathEditorHandle, Props>(function MathEditor(
   ref
 ) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const fieldRef = useRef<any>(null);
+  const fieldRef = useRef<MathfieldElement | null>(null);
   const initialRef = useRef(initialValue);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -37,11 +38,15 @@ const MathEditor = forwardRef<MathEditorHandle, Props>(function MathEditor(
     import("mathlive")
       .then(() => {
         if (cancelled || !hostRef.current) return;
-        const el: any = document.createElement("math-field");
+        // mathlive's types do not augment HTMLElementTagNameMap for
+        // "math-field", so createElement returns HTMLElement; the dynamic
+        // import above registers MathfieldElement for that tag.
+        const el = document.createElement("math-field") as MathfieldElement;
         el.setAttribute("aria-label", ariaLabel || "Mathematical expression editor");
         el.value = initialRef.current;
         try {
-          el.virtualKeyboardMode = "manual";
+          // Renamed from virtualKeyboardMode in mathlive 0.111.
+          el.mathVirtualKeyboardPolicy = "manual";
         } catch {
           /* older/newer API differences are non-fatal */
         }
@@ -86,11 +91,13 @@ const MathEditor = forwardRef<MathEditorHandle, Props>(function MathEditor(
       const el = fieldRef.current;
       if (el) {
         try {
-          el.executeCommand(["focus"]);
+          // "focus" is not a mathlive Selector; MathfieldElement.focus()
+          // is the typed equivalent.
+          el.focus();
         } catch {
           /* noop */
         }
-        const ok = el.insert ? el.insert(latex) : el.executeCommand(["insert", latex]);
+        const ok = el.insert(latex);
         if (!ok) {
           try {
             el.executeCommand(["insert", latex]);
@@ -98,16 +105,18 @@ const MathEditor = forwardRef<MathEditorHandle, Props>(function MathEditor(
             /* noop */
           }
         }
-        onChangeRef.current(el.getValue ? el.getValue("latex") : el.value || "");
+        onChangeRef.current(el.getValue("latex"));
       } else {
         onChangeRef.current((initialRef.current || "") + latex);
       }
     },
     focus() {
-      fieldRef.current?.focus?.();
+      fieldRef.current?.focus();
     },
     toggleVirtualKeyboard() {
-      const vk: any = (window as any).mathVirtualKeyboard;
+      // mathlive augments Window with mathVirtualKeyboard, but it is only
+      // present after the dynamic import loads, hence possibly undefined.
+      const vk: VirtualKeyboardInterface | undefined = window.mathVirtualKeyboard;
       if (vk) {
         if (vk.visible) vk.hide();
         else vk.show();
