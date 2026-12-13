@@ -24,7 +24,7 @@ def _is_zero(expr) -> bool:
 def check_differentiation(expression: str, variable: str, student_steps: list):
     expr = parse_expression(expression, variable)
 
-    expected_latex, correct = derivative_steps_expected(expression, variable)
+    _expected_latex, correct = derivative_steps_expected(expression, variable)
     parsed_steps = []
     for s in student_steps:
         try:

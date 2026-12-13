@@ -58,7 +58,7 @@ def test_review_queue_due_after_interval():
     body = client.get(f"/api/review-queue/{uid}").json()
     topics = [d["topic"] for d in body["due"]]
     assert "calculus-1" in topics
-    entry = [d for d in body["due"] if d["topic"] == "calculus-1"][0]
+    entry = next(d for d in body["due"] if d["topic"] == "calculus-1")
     assert entry["interval_days"] == 7
     assert "question" in entry
     # Fresh attempts are not due.
