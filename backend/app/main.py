@@ -11,6 +11,7 @@ import json
 import os
 import secrets
 import shutil
+import subprocess
 import threading
 import time
 import zlib
@@ -20,6 +21,7 @@ import sympy
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from . import assess, engines, knowledge, lean_engine, research, solver, store, tutor
 from .expr import ExpressionError
@@ -511,6 +513,14 @@ def stats(req: StatsRequest):
         raise HTTPException(status_code=422, detail=f"statistics computation failed: {exc}") from exc
 
 
+def _run_tesseract(tesseract: str, tmp_path: str):
+    """Run tesseract synchronously; async callers must use run_in_threadpool."""
+    return subprocess.run(
+        [tesseract, tmp_path, "stdout", "--psm", "6"],
+        capture_output=True, text=True, timeout=120,
+    )
+
+
 @app.post("/api/ocr")
 async def ocr_upload(file: UploadFile = File(...)):
     """Extract draft text from an uploaded image (tesseract) or PDF (pypdf).
@@ -522,7 +532,6 @@ async def ocr_upload(file: UploadFile = File(...)):
     silently returning empty text.
     """
     import io
-    import subprocess
     import tempfile
 
     data = await file.read()
@@ -560,10 +569,7 @@ async def ocr_upload(file: UploadFile = File(...)):
             with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
                 tmp.write(data)
                 tmp_path = tmp.name
-            proc = subprocess.run(
-                [tesseract, tmp_path, "stdout", "--psm", "6"],
-                capture_output=True, text=True, timeout=120,
-            )
+            proc = await run_in_threadpool(_run_tesseract, tesseract, tmp_path)
         except subprocess.TimeoutExpired as exc:
             raise HTTPException(status_code=422, detail="OCR timed out after 120 seconds") from exc
         finally:
