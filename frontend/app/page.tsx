@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import MathEditor, { MathEditorHandle } from "@/components/MathEditor";
 
@@ -251,7 +251,7 @@ async function postJson(path: string, body: unknown, extraHeaders: Record<string
     body: JSON.stringify(body),
   });
   const text = await res.text();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- API response shape is backend-defined, callers index freely
+  // API response shape is backend-defined, callers index freely.
   let data: any = {};
   try {
     data = JSON.parse(text) as typeof data;
@@ -834,14 +834,14 @@ export default function Home() {
     return {};
   }
 
-  async function refreshProgress(forUid?: string) {
+  const refreshProgress = useCallback(async (forUid?: string) => {
     const useUid = forUid ?? uid;
     fetch(`${API}/api/mastery/${useUid}`).then((r) => r.json()).then(setMastery).catch(() => {});
     fetch(`${API}/api/review-queue/${useUid}`)
       .then((r) => r.json())
       .then((d) => setReviewDue(d.due || []))
       .catch(() => {});
-  }
+  }, [uid]);
 
   async function shareProblem() {
     setError("");
@@ -998,7 +998,7 @@ export default function Home() {
         }
       }
     } catch { /* malformed hash */ }
-  }, []);
+  }, [refreshProgress]);
 
   // Step playback for the derivation scrubber (Solve mode).
   useEffect(() => {
@@ -1331,7 +1331,7 @@ export default function Home() {
           <div className="nav-label">Workspace</div>
           <div className="modes-nav">
             {MODES.map((m, i) => (
-              <button key={m.id} className="nav-item" aria-selected={mode === m.id} onClick={() => setMode(m.id)}>
+              <button key={m.id} className="nav-item" aria-pressed={mode === m.id} onClick={() => setMode(m.id)}>
                 <span className="nav-num">{String(i + 1).padStart(2, "0")}</span>
                 {t(`mode.${m.id}`)}
               </button>

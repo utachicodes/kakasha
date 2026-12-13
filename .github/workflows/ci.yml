@@ -27,7 +27,13 @@ jobs:
           node-version: "22"
       - name: Install frontend
         working-directory: frontend
-        run: npm install
+        run: npm ci
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
+      - name: Typecheck frontend
+        working-directory: frontend
+        run: npx tsc --noEmit
       - name: Build frontend
         working-directory: frontend
         run: npm run build
