@@ -26,6 +26,280 @@ type Solution = {
   verification_status: string;
   verification_evidence: string;
   assumptions: string[];
+  alternatives: { method: string; result_latex: string }[];
+  engine: string;
+};
+
+// Backend response shapes. backend/app/*.py (main.py endpoints, solver /
+// assess / engines / research / knowledge / store helpers) is the source of
+// truth for these fields; only the fields the UI reads are modelled.
+type ConvertedLatex = {
+  expression: string;
+  kind: string | null;
+  variable: string | null;
+  lower: string | null;
+  upper: string | null;
+  index_variable: string | null;
+  extra: { order?: number; [key: string]: unknown };
+};
+
+type ExploreResponse = {
+  expression_latex: string;
+  variable: string;
+  points: { x: number; y: number }[];
+  engine: string;
+};
+
+type QuestionChoice = { id: string; text: string; latex: string };
+
+type Question = {
+  id: string;
+  topic: string;
+  difficulty: string;
+  prompt_latex: string;
+  prompt_text: string;
+  choices: QuestionChoice[];
+};
+
+type GenerateResponse = { questions: Question[]; question_ids: string[] };
+
+type Recommendation = { id: string; title: string; reason: string };
+
+type GradeResultItem = {
+  question_id: string;
+  status?: string;
+  topic?: string;
+  correct?: boolean;
+  your_choice?: string | null;
+  correct_choice?: string;
+  correct_answer?: string;
+  evidence?: string;
+};
+
+type GradeResult = {
+  user_id: string;
+  score: number;
+  total: number;
+  percent: number;
+  results: GradeResultItem[];
+  per_topic: Record<string, { attempts: number; correct: number }>;
+  recommendations: Recommendation[];
+};
+
+type Theorem = {
+  id: string;
+  statement: string;
+  lean_code: string;
+  requires_mathlib: boolean;
+};
+
+type ProveResult = {
+  theorem_id: string;
+  lean_code: string;
+  engine: string;
+  status: string;
+  detail: string;
+  compiler_output?: string;
+};
+
+type EngineFactor = { prime: number; exponent: number };
+
+type EngineUnavailable = {
+  engine: string;
+  available: false;
+  status: string;
+  detail: string;
+};
+
+type PariResult =
+  | EngineUnavailable
+  | {
+      engine: string;
+      available: true;
+      operation: string;
+      verification_status: string;
+      evidence: string;
+      n?: number;
+      result?: boolean | number | null;
+      gp_output?: string;
+      factors?: EngineFactor[];
+      coeffs?: number[];
+      curve?: string;
+      rank?: number | null;
+    };
+
+type GapResult =
+  | EngineUnavailable
+  | {
+      engine: string;
+      available: true;
+      operation: string;
+      group: string;
+      order: number;
+      structure: string;
+      verification_status: string;
+      evidence: string;
+    };
+
+type SageResult =
+  | EngineUnavailable
+  | {
+      engine: string;
+      available: true;
+      operation: string;
+      verification_status: string;
+      evidence: string;
+      n?: number;
+      factors?: EngineFactor[];
+      curve?: string;
+      rank?: number | null;
+    };
+
+type AbcTriple = { a: number; b: number; c: number; radical: number; quality: number };
+
+type AbcResult = {
+  status_label: string;
+  bound: number;
+  triples_with_quality_above_1: number;
+  top: AbcTriple[];
+  note: string;
+};
+
+type DioSolution = { x: number; y: number; z: number };
+
+type DiophantineResult = {
+  status_label: string;
+  equation: string;
+  bound: number;
+  solutions_found: DioSolution[];
+  count: number;
+};
+
+type DistributionStatsResult = {
+  distribution: string;
+  kind: string;
+  params: Record<string, string | number>;
+  x: string | null;
+  result_str: string;
+  result_latex: string;
+  numeric: number | null;
+  verification_status: string;
+  evidence: string;
+  engine: string;
+};
+
+type StringNumberRecord = Record<string, string | number>;
+
+type CurriculumTopic = {
+  id: string;
+  title: string;
+  level: string;
+  prerequisites: string[];
+  support: string;
+  description: string;
+};
+
+type CapabilityEngine = {
+  name: string;
+  role: string;
+  available: boolean;
+  version?: string;
+};
+
+type TopicMastery = { attempts: number; correct: number; score: number };
+
+type MasteryResponse = {
+  user_id: string;
+  topics: Record<string, TopicMastery>;
+  recent_solves: unknown[];
+  backend: string;
+  recommendations: Recommendation[];
+};
+
+type ReviewDueItem = {
+  topic: string;
+  score: number;
+  attempts: number;
+  interval_days: number;
+  days_since: number;
+  reason: string;
+  question?: Question;
+  question_id?: string;
+};
+
+type DailyChallenge = {
+  date: string;
+  topic: string;
+  questions: Question[];
+  question_ids: string[];
+};
+
+type SharePayload = {
+  expression?: string;
+  latex?: string;
+  operation?: string;
+  variable?: string;
+};
+
+type ShareResponse = { code: string; path: string };
+
+type CheckWorkResult = {
+  ok: boolean;
+  first_wrong_index: number | null;
+  message: string;
+  correct_result?: string;
+  your_final?: string;
+};
+
+type OcrResponse = {
+  kind: string;
+  engine: string;
+  text: string;
+  needs_confirmation: boolean;
+  detail?: string;
+};
+
+// Mirrors backend SolveRequest (main.py) field-for-field.
+type SolveBody = {
+  user_id: string;
+  variable: string;
+  operation: string;
+  limit_point: string;
+  lower: string;
+  upper: string;
+  series_terms: number;
+  latex?: string;
+  expression?: string;
+  matrix?: string[][];
+  matrix_operation?: string;
+  graph_source?: number;
+  graph_target?: number;
+  ode_rhs?: string;
+  ode_dependent?: string;
+  ode_x0?: string;
+  ode_y0?: string;
+};
+
+type SolveOpts = {
+  operation?: string;
+  source?: "math" | "plain";
+  latex?: string;
+  plain?: string;
+  variable?: string;
+  limitPoint?: string;
+  lower?: string;
+  upper?: string;
+  seriesTerms?: number;
+  matrixRows?: string;
+  matrixOp?: string;
+  graphOp?: string;
+  graphSource?: number;
+  graphTarget?: number;
+  odeRhs?: string;
+  odeDependent?: string;
+  odeX0?: string;
+  odeY0?: string;
+  plainOnly?: boolean;
 };
 
 type Mode = "solve" | "learn" | "check" | "explore" | "exam" | "prove" | "research";
@@ -200,22 +474,36 @@ function Tex({ latex, block = false }: { latex: string; block?: boolean }) {
   return <span dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-async function postJson(path: string, body: unknown, extraHeaders: Record<string, string> = {}) {
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function postJson<T>(path: string, body: unknown, extraHeaders: Record<string, string> = {}): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...extraHeaders },
     body: JSON.stringify(body),
   });
   const text = await res.text();
-  // API response shape is backend-defined, callers index freely.
-  let data: any = {};
+  // Backend JSON is genuinely untyped at this boundary: hold the parsed value
+  // as unknown, then make the single justified casts below to the
+  // caller-declared T / detail shape (same pattern as loadJSON in
+  // lib/helpers.ts). Non-JSON bodies keep the pre-existing tolerance: data
+  // stays {}, so an error surfaces the status (or {} is returned on success).
+  let data: unknown = {};
   try {
-    data = JSON.parse(text) as typeof data;
+    data = JSON.parse(text);
   } catch {
     // Non-JSON body (e.g. a proxy 502 HTML page): fall through to the status error below.
   }
-  if (!res.ok) throw new Error(data.detail || `request failed (${res.status})`);
-  return data;
+  if (!res.ok) {
+    const detail =
+      typeof data === "object" && data !== null && "detail" in data
+        ? (data as { detail?: unknown }).detail
+        : undefined;
+    throw new Error(detail ? String(detail) : `request failed (${res.status})`);
+  }
+  return data as T;
 }
 
 function Plot({ points }: { points: { x: number; y: number }[] }) {
@@ -670,7 +958,7 @@ export default function Home() {
   const [source, setSource] = useState<"math" | "plain">("math");
   const [latex, setLatex] = useState("x\\exp(x)");
   const [plainExpression, setPlainExpression] = useState("x*exp(x)");
-  const [converted, setConverted] = useState<any>(null);
+  const [converted, setConverted] = useState<ConvertedLatex | null>(null);
   const [convertError, setConvertError] = useState("");
   const editorRef = useRef<MathEditorHandle>(null);
 
@@ -686,14 +974,13 @@ export default function Home() {
   const [matrixText, setMatrixText] = useState("2,1\n0,3");
   const [matrixOp, setMatrixOp] = useState("eigen");
   const [solution, setSolution] = useState<Solution | null>(null);
-  const [revealed, setRevealed] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [backendUp, setBackendUp] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
 
   const [checkSteps, setCheckSteps] = useState("2*x*cos(x)");
-  const [checkResult, setCheckResult] = useState<any>(null);
+  const [checkResult, setCheckResult] = useState<CheckWorkResult | null>(null);
 
   const [explorePoints, setExplorePoints] = useState<{ x: number; y: number }[]>([]);
   const [exploreLo, setExploreLo] = useState(-5);
@@ -702,34 +989,34 @@ export default function Home() {
   const [examTopic, setExamTopic] = useState("calculus-1");
   const [examDifficulty, setExamDifficulty] = useState("medium");
   const [examCount, setExamCount] = useState(5);
-  const [questions, setQuestions] = useState<any[]>([]);
+  const [questions, setQuestions] = useState<Question[]>([]);
   const [questionIds, setQuestionIds] = useState<string[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [gradeResult, setGradeResult] = useState<any>(null);
+  const [gradeResult, setGradeResult] = useState<GradeResult | null>(null);
 
-  const [theorems, setTheorems] = useState<any[]>([]);
-  const [proveResult, setProveResult] = useState<any>(null);
+  const [theorems, setTheorems] = useState<Theorem[]>([]);
+  const [proveResult, setProveResult] = useState<ProveResult | null>(null);
 
   const [abcBound, setAbcBound] = useState(200);
-  const [abcResult, setAbcResult] = useState<any>(null);
+  const [abcResult, setAbcResult] = useState<AbcResult | null>(null);
   const [dioExp, setDioExp] = useState(2);
   const [dioBound, setDioBound] = useState(100);
-  const [dioResult, setDioResult] = useState<any>(null);
+  const [dioResult, setDioResult] = useState<DiophantineResult | null>(null);
   const [pariOp, setPariOp] = useState("factorint");
   const [pariN, setPariN] = useState("360");
   const [pariCoeffs, setPariCoeffs] = useState("1,0,-5,4");
   const [pariA, setPariA] = useState(-1);
   const [pariB, setPariB] = useState(0);
-  const [pariResult, setPariResult] = useState<any>(null);
+  const [pariResult, setPariResult] = useState<PariResult | null>(null);
   const [gapKind, setGapKind] = useState("symmetric");
   const [gapN, setGapN] = useState(5);
-  const [gapResult, setGapResult] = useState<any>(null);
+  const [gapResult, setGapResult] = useState<GapResult | null>(null);
   const [sageOp, setSageOp] = useState("factorint");
-  const [sageResult, setSageResult] = useState<any>(null);
+  const [sageResult, setSageResult] = useState<SageResult | null>(null);
 
-  const [curriculum, setCurriculum] = useState<any[]>([]);
-  const [capabilities, setCapabilities] = useState<any[]>([]);
-  const [mastery, setMastery] = useState<any>(null);
+  const [curriculum, setCurriculum] = useState<CurriculumTopic[]>([]);
+  const [capabilities, setCapabilities] = useState<CapabilityEngine[]>([]);
+  const [mastery, setMastery] = useState<MasteryResponse | null>(null);
   const [stepIndex, setStepIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [predictPending, setPredictPending] = useState(false);
@@ -737,7 +1024,7 @@ export default function Home() {
   const [solvePoints, setSolvePoints] = useState<{ x: number; y: number }[]>([]);
   const [exploreTab, setExploreTab] = useState<"expression" | "riemann" | "modular" | "binomial" | "matrix" | "eigen" | "tangent" | "taylor" | "surface">("expression");
   const [seriesTerms, setSeriesTerms] = useState(6);
-  const [daily, setDaily] = useState<any>(null);
+  const [daily, setDaily] = useState<DailyChallenge | null>(null);
   const [recent, setRecent] = useState<string[]>(() => loadJSON<string[]>("kakasha-recent", []));
   const [activityDates, setActivityDates] = useState<string[]>(() => loadJSON<string[]>("kakasha-activity", []));
   const [stats, setStats] = useState<Stats>(() =>
@@ -758,7 +1045,7 @@ export default function Home() {
   const [lang, setLang] = useState<Lang>(() => loadJSON<Lang>("kakasha-lang", "en"));
   const [shareUrl, setShareUrl] = useState("");
   const [shareNotice, setShareNotice] = useState("");
-  const [reviewDue, setReviewDue] = useState<any[]>([]);
+  const [reviewDue, setReviewDue] = useState<ReviewDueItem[]>([]);
   const [graphKind, setGraphKind] = useState("shortest");
   const [graphSource, setGraphSource] = useState(0);
   const [graphTarget, setGraphTarget] = useState(2);
@@ -771,7 +1058,7 @@ export default function Home() {
   const [statsP, setStatsP] = useState("1/3");
   const [statsLam, setStatsLam] = useState("3");
   const [statsRate, setStatsRate] = useState("1");
-  const [statsResult, setStatsResult] = useState<any>(null);
+  const [statsResult, setStatsResult] = useState<DistributionStatsResult | null>(null);
   const [ocrNotice, setOcrNotice] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -785,40 +1072,40 @@ export default function Home() {
 
   const refreshProgress = useCallback(async (forUid?: string) => {
     const useUid = forUid ?? uid;
-    fetch(`${API_BASE}/api/mastery/${useUid}`).then((r) => r.json()).then(setMastery).catch(() => {});
+    fetch(`${API_BASE}/api/mastery/${useUid}`).then((r) => r.json()).then((d: MasteryResponse) => setMastery(d)).catch(() => {});
     fetch(`${API_BASE}/api/review-queue/${useUid}`)
       .then((r) => r.json())
-      .then((d) => setReviewDue(d.due || []))
+      .then((d: { due?: ReviewDueItem[] }) => setReviewDue(d.due || []))
       .catch(() => {});
   }, [uid]);
 
   async function shareProblem() {
     setError("");
     try {
-      const payload: any = {
+      const payload: SharePayload = {
         expression: source === "plain" ? plainExpression : (converted?.expression || plainExpression),
         latex: source === "math" ? latex : "",
         operation, variable,
       };
-      const data = await postJson("/api/share", { payload }, authHeaders());
+      const data = await postJson<ShareResponse>("/api/share", { payload }, authHeaders());
       const url = `${window.location.origin}${window.location.pathname}#share=${data.code}`;
       setShareUrl(url);
       try { await navigator.clipboard.writeText(url); } catch { /* clipboard unavailable; link shown below */ }
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e: unknown) {
+      setError(errorMessage(e));
     }
   }
 
   async function runStats() {
     setError(""); setBusy(true); setStatsResult(null);
     try {
-      const params: any = statsDist === "normal" ? { mu: statsMu, sigma: statsSigma }
+      const params: StringNumberRecord = statsDist === "normal" ? { mu: statsMu, sigma: statsSigma }
         : statsDist === "binomial" ? { n: Number(statsN), p: statsP }
         : statsDist === "poisson" ? { lam: statsLam }
         : { rate: statsRate };
-      const data = await postJson("/api/stats", { distribution: statsDist, kind: statsKind, params, x: statsX }, authHeaders());
+      const data = await postJson<DistributionStatsResult>("/api/stats", { distribution: statsDist, kind: statsKind, params, x: statsX }, authHeaders());
       setStatsResult(data);
-    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+    } catch (e: unknown) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
 
   async function handleOcrFile(file: File) {
@@ -831,7 +1118,7 @@ export default function Home() {
         setOcrNotice("Reading image in your browser (first run downloads the OCR engine, about 10MB)…");
         const { createWorker } = await import("tesseract.js");
         const worker = await createWorker("eng", 1, {
-          logger: (m: any) => {
+          logger: (m: { status: string; progress: number }) => {
             if (m.status === "recognizing text") setOcrNotice(`Reading image in your browser… ${Math.round((m.progress || 0) * 100)}%`);
           },
         });
@@ -843,21 +1130,21 @@ export default function Home() {
         setPlainExpression(text);
         setOcrNotice("Loaded browser OCR draft (tesseract.js). Check and edit it below before solving; OCR often mistakes mathematical notation.");
         return;
-      } catch (e: any) {
+      } catch (e: unknown) {
         setOcrNotice("");
         // Fall through to the server endpoint (works in local/Docker installs).
         try {
           const form = new FormData();
           form.append("file", file);
           const res = await fetch(`${API_BASE}/api/ocr`, { method: "POST", body: form });
-          const data = await res.json();
+          const data: OcrResponse = await res.json();
           if (!res.ok) throw new Error(data.detail || `OCR failed (${res.status})`);
           setSource("plain");
           setPlainExpression(data.text);
           setOcrNotice(`Loaded ${data.kind} draft via ${data.engine}. Check and edit it below before solving; OCR often mistakes mathematical notation.`);
           return;
-        } catch (e2: any) {
-          setError(`Browser OCR failed (${e.message}). Server OCR also failed: ${e2.message}`);
+        } catch (e2: unknown) {
+          setError(`Browser OCR failed (${errorMessage(e)}). Server OCR also failed: ${errorMessage(e2)}`);
           return;
         }
       }
@@ -867,13 +1154,13 @@ export default function Home() {
     form.append("file", file);
     try {
       const res = await fetch(`${API_BASE}/api/ocr`, { method: "POST", body: form });
-      const data = await res.json();
+      const data: OcrResponse = await res.json();
       if (!res.ok) throw new Error(data.detail || `OCR failed (${res.status})`);
       setSource("plain");
       setPlainExpression(data.text);
       setOcrNotice(`Loaded ${data.kind} draft via ${data.engine}. Check and edit it below before solving; OCR often mistakes mathematical notation.`);
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e: unknown) {
+      setError(errorMessage(e));
     }
   }
 
@@ -920,18 +1207,18 @@ export default function Home() {
 
   useEffect(() => {
     fetch(`${API_BASE}/health`).then((r) => { if (r.ok) setBackendUp(true); }).catch(() => setBackendUp(false));
-    fetch(`${API_BASE}/api/curriculum`).then((r) => r.json()).then((d) => setCurriculum(d.topics || [])).catch(() => {});
-    fetch(`${API_BASE}/api/capabilities`).then((r) => r.json()).then((d) => setCapabilities(d.engines || [])).catch(() => {});
+    fetch(`${API_BASE}/api/curriculum`).then((r) => r.json()).then((d: { topics?: CurriculumTopic[] }) => setCurriculum(d.topics || [])).catch(() => {});
+    fetch(`${API_BASE}/api/capabilities`).then((r) => r.json()).then((d: { engines?: CapabilityEngine[] }) => setCapabilities(d.engines || [])).catch(() => {});
     refreshProgress();
-    fetch(`${API_BASE}/api/prove/catalog`).then((r) => r.json()).then((d) => setTheorems(d.theorems || [])).catch(() => {});
-    fetch(`${API_BASE}/api/daily-challenge`).then((r) => r.json()).then(setDaily).catch(() => {});
+    fetch(`${API_BASE}/api/prove/catalog`).then((r) => r.json()).then((d: { theorems?: Theorem[] }) => setTheorems(d.theorems || [])).catch(() => {});
+    fetch(`${API_BASE}/api/daily-challenge`).then((r) => r.json()).then((d: DailyChallenge) => setDaily(d)).catch(() => {});
     try {
       const shareMatch = window.location.hash.match(/share=([A-Za-z0-9_-]+)/);
       if (shareMatch) {
         fetch(`${API_BASE}/api/share/${shareMatch[1]}`)
           .then((r) => r.json())
-          .then((d) => {
-            const p = d.payload || {};
+          .then((d: { payload?: SharePayload }) => {
+            const p: SharePayload = d.payload || {};
             if (p.operation) setOperation(p.operation);
             if (p.variable) setVariable(p.variable);
             if (p.latex) { setSource("math"); setLatex(p.latex); }
@@ -990,12 +1277,12 @@ export default function Home() {
     if (source !== "math") return;
     const timer = setTimeout(async () => {
       try {
-        const data = await postJson("/api/convert-latex", { latex });
+        const data = await postJson<ConvertedLatex>("/api/convert-latex", { latex });
         setConverted(data);
         setConvertError("");
-      } catch (e: any) {
+      } catch (e: unknown) {
         setConverted(null);
-        setConvertError(e.message);
+        setConvertError(errorMessage(e));
       }
     }, 350);
     return () => clearTimeout(timer);
@@ -1011,7 +1298,7 @@ export default function Home() {
     editorRef.current?.focus();
   }
 
-  async function doSolve(opts: any = {}) {
+  async function doSolve(opts: SolveOpts = {}) {
     setError(""); setBusy(true); setSolution(null); setSolvePoints([]); setPlaying(false); setPredictPending(false); setPredictWrong([]);
     const op: string = opts.operation ?? operation;
     const src: string = opts.source ?? source;
@@ -1019,7 +1306,7 @@ export default function Home() {
     const pl: string = opts.plain ?? plainExpression;
     const vr: string = opts.variable ?? variable;
     try {
-      const body: any = {
+      const body: SolveBody = {
         user_id: uid, variable: vr, operation: op,
         limit_point: opts.limitPoint ?? limitPoint,
         lower: opts.lower ?? lower, upper: opts.upper ?? upper,
@@ -1045,11 +1332,10 @@ export default function Home() {
       } else {
         body.expression = pl;
       }
-      const data = await postJson("/api/solve", body, authHeaders());
+      const data = await postJson<Solution>("/api/solve", body, authHeaders());
       setSolution(data);
       const total = data.steps ? data.steps.length : 0;
       setStepIndex(mode === "learn" ? Math.min(1, total) : total);
-      setRevealed(mode === "learn" ? Math.min(1, total) : total);
       const verified = data.verification_status === "exact_symbolic_verified" || data.verification_status === "formal_proof_verified";
       bumpStats({ solves: 1, exactSolves: verified ? 1 : 0 }, verified);
       if (pl) {
@@ -1064,14 +1350,14 @@ export default function Home() {
         try {
           const exprForGraph = src === "plain" ? pl : currentExpression() || pl;
           if (exprForGraph) {
-            const sampled = await postJson("/api/explore", { expression: exprForGraph, variable: vr, lo: -5, hi: 5, count: 121 });
+            const sampled = await postJson<ExploreResponse>("/api/explore", { expression: exprForGraph, variable: vr, lo: -5, hi: 5, count: 121 });
             setSolvePoints(sampled.points || []);
           }
         } catch { /* graph is optional decoration */ }
       }
       return data;
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e: unknown) {
+      setError(errorMessage(e));
       return null;
     } finally { setBusy(false); }
   }
@@ -1106,7 +1392,7 @@ export default function Home() {
   }
 
   async function generateExam(topic: string, count: number, difficulty: string, seed?: number) {
-    const data = await postJson("/api/generate", { topic, difficulty, count, ...(seed !== undefined ? { seed } : {}) });
+    const data = await postJson<GenerateResponse>("/api/generate", { topic, difficulty, count, ...(seed !== undefined ? { seed } : {}) });
     setQuestions(data.questions);
     setQuestionIds(data.question_ids);
     setAnswers({});
@@ -1128,7 +1414,7 @@ export default function Home() {
     setMode("exam");
     setBusy(true);
     generateExam(topic, 5, "medium")
-      .catch((e: any) => setError(e.message))
+      .catch((e: unknown) => setError(errorMessage(e)))
       .finally(() => setBusy(false));
   }
 
@@ -1143,7 +1429,7 @@ export default function Home() {
   async function runCheck() {
     setError(""); setBusy(true); setCheckResult(null);
     try {
-      const data = await postJson("/api/check-work", {
+      const data = await postJson<CheckWorkResult>("/api/check-work", {
         operation: "differentiate",
         expression: currentExpression() || plainExpression,
         variable,
@@ -1151,77 +1437,77 @@ export default function Home() {
       });
       setCheckResult(data);
       if (data.ok) bumpStats({ checksOk: 1 }, true);
-    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+    } catch (e: unknown) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
 
   async function runExplore() {
     setError(""); setBusy(true);
     try {
-      const data = await postJson("/api/explore", {
+      const data = await postJson<ExploreResponse>("/api/explore", {
         expression: currentExpression() || plainExpression,
         variable, lo: exploreLo, hi: exploreHi, count: 121,
       });
       setExplorePoints(data.points);
       bumpStats({ plots: 1 });
-    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+    } catch (e: unknown) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
 
   async function runGenerate() {
     setError(""); setBusy(true);
     try {
       await generateExam(examTopic, examCount, examDifficulty);
-    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+    } catch (e: unknown) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
 
   async function runGrade() {
     setError(""); setBusy(true);
     try {
-      const data = await postJson("/api/grade", { question_ids: questionIds, answers, user_id: uid }, authHeaders());
+      const data = await postJson<GradeResult>("/api/grade", { question_ids: questionIds, answers, user_id: uid }, authHeaders());
       setGradeResult(data);
       bumpStats({ exams: 1, examAces: data.percent === 100 ? 1 : 0 }, data.percent > 0);
       refreshProgress();
-    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+    } catch (e: unknown) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
 
   async function runProve(theoremId: string) {
     setError(""); setBusy(true); setProveResult(null);
     try {
-      const res = await postJson("/api/prove", { theorem_id: theoremId });
+      const res = await postJson<ProveResult>("/api/prove", { theorem_id: theoremId });
       setProveResult(res);
       bumpStats({ proves: 1 }, res.status === "formal_proof_verified");
-    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+    } catch (e: unknown) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
 
   async function runPari() {
     setError(""); setBusy(true); setPariResult(null);
     try {
-      const params: any = {};
+      const params: Record<string, unknown> = {};
       if (pariOp === "poldisc") params.coeffs = pariCoeffs.split(",").map((v) => Number(v.trim()));
       else if (pariOp === "ellrank") { params.a = pariA; params.b = pariB; }
       else params.n = Number(pariN);
-      const res = await postJson("/api/pari", { operation: pariOp, params });
+      const res = await postJson<PariResult>("/api/pari", { operation: pariOp, params });
       setPariResult(res);
-      bumpStats({ research: 1 }, res.verification_status === "exact_symbolic_verified");
-    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+      bumpStats({ research: 1 }, res.available && res.verification_status === "exact_symbolic_verified");
+    } catch (e: unknown) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
 
   async function runGap() {
     setError(""); setBusy(true); setGapResult(null);
     try {
-      const res = await postJson("/api/gap", { operation: "group_info", params: { kind: gapKind, n: gapN } });
+      const res = await postJson<GapResult>("/api/gap", { operation: "group_info", params: { kind: gapKind, n: gapN } });
       setGapResult(res);
-      bumpStats({ research: 1 }, res.verification_status === "exact_symbolic_verified");
-    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+      bumpStats({ research: 1 }, res.available && res.verification_status === "exact_symbolic_verified");
+    } catch (e: unknown) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
 
   async function runSage() {
     setError(""); setBusy(true); setSageResult(null);
     try {
-      const params: any = sageOp === "ellrank" ? { a: pariA, b: pariB } : { n: Number(pariN) };
-      const res = await postJson("/api/sage", { operation: sageOp, params });
+      const params: StringNumberRecord = sageOp === "ellrank" ? { a: pariA, b: pariB } : { n: Number(pariN) };
+      const res = await postJson<SageResult>("/api/sage", { operation: sageOp, params });
       setSageResult(res);
-      bumpStats({ research: 1 }, res.verification_status === "exact_symbolic_verified");
-    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+      bumpStats({ research: 1 }, res.available && res.verification_status === "exact_symbolic_verified");
+    } catch (e: unknown) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
 
   const visibleSteps = solution ? solution.steps.slice(0, stepIndex) : [];
@@ -1258,14 +1544,14 @@ export default function Home() {
     { label: "Researcher (PARI/GAP run)", earned: stats.research >= 1 },
     { label: "Seven active days", earned: streakDays >= 7 },
   ];
-  const supportedTopics = curriculum.filter((t: any) => t.support === "supported");
+  const supportedTopics = curriculum.filter((t) => t.support === "supported");
   const courseMasteryPct = supportedTopics.length && mastery
-    ? Math.round(100 * supportedTopics.filter((t: any) => {
+    ? Math.round(100 * supportedTopics.filter((t) => {
         const m = mastery.topics?.[t.id];
         return m && masteryLevel(m.score, m.attempts) !== "Attempted" && masteryLevel(m.score, m.attempts) !== "Not started" && m.score >= 1;
       }).length / supportedTopics.length)
     : 0;
-  const activeMode = MODES.find((m) => m.id === mode)!;
+  const masteryRecommendations = mastery?.recommendations ?? [];
   const showEditor = !(mode === "solve" || mode === "learn") || (operation !== "matrix" && operation !== "graph");
   const needsBounds = operation === "integrate_definite" || operation === "summation";
 
@@ -1761,7 +2047,7 @@ export default function Home() {
                     <h3>Question {qi + 1}</h3>
                     <p>{q.prompt_text}</p>
                     <p><Tex latex={q.prompt_latex} /></p>
-                    {q.choices.map((c: any) => (
+                    {q.choices.map((c) => (
                       <label key={c.id} className="choice">
                         <input type="radio" name={q.id} checked={answers[q.id] === c.id}
                           onChange={() => setAnswers({ ...answers, [q.id]: c.id })} />{" "}
@@ -1776,7 +2062,7 @@ export default function Home() {
                 {gradeResult && (
                   <div style={{ marginTop: "1.25rem" }}>
                     <h3>Score: {gradeResult.score} / {gradeResult.total} ({gradeResult.percent}%)</h3>
-                    {gradeResult.results.map((r: any) => (
+                    {gradeResult.results.map((r) => (
                       <p key={r.question_id}>
                         {r.correct ? "Correct." : "Incorrect."} Correct answer: <code>{r.correct_answer}</code>
                         <span className="evidence"> - {r.evidence}</span>
@@ -1785,7 +2071,7 @@ export default function Home() {
                     {gradeResult.recommendations?.length > 0 && (
                       <>
                         <h3>Suggested review</h3>
-                        {gradeResult.recommendations.map((r: any) => <p key={r.id}>{r.title}: {r.reason}</p>)}
+                        {gradeResult.recommendations.map((r) => <p key={r.id}>{r.title}: {r.reason}</p>)}
                       </>
                     )}
                   </div>
@@ -1826,7 +2112,7 @@ export default function Home() {
                   <p className="lede">Computational searches are labelled as observations. A finite search is never presented as a proof.</p>
                   <h3>abc triples</h3>
                   <label className="field"><span>Bound for c</span><input type="number" value={abcBound} onChange={(e) => setAbcBound(Number(e.target.value))} /></label>
-                  <button className="secondary" disabled={busy} onClick={async () => { setBusy(true); try { setAbcResult(await postJson("/api/research/abc", { bound: abcBound })); bumpStats({ research: 1 }); } catch (e: any) { setError(e.message); } finally { setBusy(false); } }}>Search abc triples</button>
+                  <button className="secondary" disabled={busy} onClick={async () => { setBusy(true); try { setAbcResult(await postJson<AbcResult>("/api/research/abc", { bound: abcBound })); bumpStats({ research: 1 }); } catch (e: unknown) { setError(errorMessage(e)); } finally { setBusy(false); } }}>Search abc triples</button>
                   {abcResult && (
                     <div>
                       <p><strong>{abcResult.status_label}</strong></p>
@@ -1835,7 +2121,7 @@ export default function Home() {
                       <table className="results">
                         <thead><tr><th>a</th><th>b</th><th>c</th><th>radical</th><th>quality</th></tr></thead>
                         <tbody>
-                          {abcResult.top.map((r: any) => (
+                          {abcResult.top.map((r) => (
                             <tr key={`${r.a}-${r.b}-${r.c}`}><td>{r.a}</td><td>{r.b}</td><td>{r.c}</td><td>{r.radical}</td><td>{r.quality}</td></tr>
                           ))}
                         </tbody>
@@ -1847,12 +2133,12 @@ export default function Home() {
                     <label className="field"><span>Exponent</span><input type="number" value={dioExp} onChange={(e) => setDioExp(Number(e.target.value))} /></label>
                     <label className="field"><span>Bound</span><input type="number" value={dioBound} onChange={(e) => setDioBound(Number(e.target.value))} /></label>
                   </div>
-                  <button className="secondary" disabled={busy} onClick={async () => { setBusy(true); try { setDioResult(await postJson("/api/research/diophantine", { exponent: dioExp, bound: dioBound })); bumpStats({ research: 1 }); } catch (e: any) { setError(e.message); } finally { setBusy(false); } }}>Search x^p + y^p = z^p</button>
+                  <button className="secondary" disabled={busy} onClick={async () => { setBusy(true); try { setDioResult(await postJson<DiophantineResult>("/api/research/diophantine", { exponent: dioExp, bound: dioBound })); bumpStats({ research: 1 }); } catch (e: unknown) { setError(errorMessage(e)); } finally { setBusy(false); } }}>Search x^p + y^p = z^p</button>
                   {dioResult && (
                     <div>
                       <p><strong>{dioResult.status_label}</strong></p>
                       <p>Equation: {dioResult.equation} · bound: {dioResult.bound} · solutions found: {dioResult.count}</p>
-                      {dioResult.solutions_found.slice(0, 20).map((s: any) => (
+                      {dioResult.solutions_found.slice(0, 20).map((s) => (
                         <p key={`${s.x}-${s.y}-${s.z}`}>({s.x}, {s.y}, {s.z})</p>
                       ))}
                     </div>
@@ -1947,7 +2233,7 @@ export default function Home() {
                         <>
                           <p><span className={badgeClass(pariResult.verification_status)}>{badgeLabel(pariResult.verification_status)}</span></p>
                           {pariResult.result !== undefined && <p>Result: <code>{String(pariResult.result)}</code></p>}
-                          {pariResult.factors && <p>{pariResult.factors.map((f: any) => `${f.prime}^${f.exponent}`).join(" · ")}</p>}
+                          {pariResult.factors && <p>{pariResult.factors.map((f) => `${f.prime}^${f.exponent}`).join(" · ")}</p>}
                           {pariResult.rank !== undefined && pariResult.rank !== null && <p>Rank: <code>{pariResult.rank}</code> ({pariResult.curve})</p>}
                           <p className="evidence">{pariResult.evidence}</p>
                         </>
@@ -2016,7 +2302,7 @@ export default function Home() {
                       {sageResult.available ? (
                         <>
                           <p><span className={badgeClass(sageResult.verification_status)}>{badgeLabel(sageResult.verification_status)}</span></p>
-                          {sageResult.factors && <p>{sageResult.factors.map((f: any) => `${f.prime}^${f.exponent}`).join(" · ")}</p>}
+                          {sageResult.factors && <p>{sageResult.factors.map((f) => `${f.prime}^${f.exponent}`).join(" · ")}</p>}
                           {sageResult.rank !== undefined && sageResult.rank !== null && <p>Rank: <code>{sageResult.rank}</code> ({sageResult.curve})</p>}
                           <p className="evidence">{sageResult.evidence}</p>
                         </>
@@ -2034,7 +2320,7 @@ export default function Home() {
             <section className="panel" aria-label="Engines">
               <h3>{t("engines")}</h3>
               {capabilities.length === 0 && <p className="muted">Backend not reachable at {API_BASE}.</p>}
-              {capabilities.map((e: any) => (
+              {capabilities.map((e) => (
                 <div className="engine-row" key={e.name}>
                   <span className={e.available ? "badge exact" : "badge unavailable"}>{e.available ? "available" : "not installed"}</span>
                   <span><strong>{e.name}</strong> <span className="muted">- {e.role}</span></span>
@@ -2045,7 +2331,7 @@ export default function Home() {
             <section className="panel" aria-label="Curriculum">
               <h3>{t("curriculum")}</h3>
               <div className="rail-scroll">
-                {curriculum.map((t: any) => (
+                {curriculum.map((t) => (
                   <div className="curriculum-topic" key={t.id}>
                     <strong>{t.title}</strong>{" "}
                     <span className="muted">({t.level} · {t.support})</span>
@@ -2060,16 +2346,19 @@ export default function Home() {
             <section className="panel" aria-label="Due for review">
               <h3>{t("dueReview")} ({reviewDue.length})</h3>
               {reviewDue.length === 0 && <p className="muted">Nothing due. Topics come back on a schedule (1, 3, or 7 days by recent score) as fresh generated questions.</p>}
-              {reviewDue.map((d: any) => (
+              {reviewDue.map((d) => (
                 <div key={d.topic} className="level-row">
                   <div className="level-head"><span>{d.topic}</span><span className="muted">{d.reason}</span></div>
                   {d.question && (
                     <button
                       className="secondary"
                       onClick={() => {
+                        const question = d.question;
+                        const questionId = d.question_id;
+                        if (!question || !questionId) return;
                         setMode("exam");
-                        setQuestions([d.question]);
-                        setQuestionIds([d.question_id]);
+                        setQuestions([question]);
+                        setQuestionIds([questionId]);
                         setAnswers({});
                         setGradeResult(null);
                       }}
@@ -2095,7 +2384,7 @@ export default function Home() {
                       try {
                         const seed = Number(String(daily.date).replace(/-/g, ""));
                         await generateExam(daily.topic, 3, "medium", seed);
-                      } catch (e: any) { setError(e.message); }
+                      } catch (e: unknown) { setError(errorMessage(e)); }
                     }}
                   >
                     Open today&apos;s 3 questions
@@ -2128,7 +2417,7 @@ export default function Home() {
               </div>
               {!mastery && <p className="muted">No attempts recorded yet. Generate an exam and submit it.</p>}
               {mastery && Object.keys(mastery.topics || {}).length === 0 && <p className="muted">No attempts recorded yet.</p>}
-              {mastery && Object.entries(mastery.topics || {}).map(([topic, v]: any) => (
+              {mastery && Object.entries(mastery.topics || {}).map(([topic, v]) => (
                 <div key={topic} className="level-row">
                   <div className="level-head">
                     <span>{topic}</span>
@@ -2138,10 +2427,10 @@ export default function Home() {
                   <div className="muted">{v.correct}/{v.attempts} correct</div>
                 </div>
               ))}
-              {mastery?.recommendations?.length > 0 && (
+              {masteryRecommendations.length > 0 && (
                 <>
                   <h4>Suggested next topics</h4>
-                  {mastery.recommendations.map((r: any) => <p key={r.id}>{r.title} ({r.reason})</p>)}
+                  {masteryRecommendations.map((r) => <p key={r.id}>{r.title} ({r.reason})</p>)}
                 </>
               )}
               <p className="muted">Keys: 1 to 7 switch modes, Cmd/Ctrl+Enter runs, arrow keys scrub steps.</p>
