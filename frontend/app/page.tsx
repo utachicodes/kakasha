@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import MathEditor, { MathEditorHandle } from "@/components/MathEditor";
+import { badgeClass, badgeLabel, loadJSON, masteryLevel, parseMatrix, saveJSON } from "@/lib/helpers";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const DEFAULT_UID = "kakasha-user";
@@ -142,27 +143,6 @@ const EXAMPLES: Example[] = [
 
 type Stats = { solves: number; exactSolves: number; checksOk: number; exams: number; examAces: number; plots: number; proves: number; research: number };
 
-function loadJSON<T>(key: string, fallback: T): T {
-  try {
-    const raw = typeof window !== "undefined" ? window.localStorage.getItem(key) : null;
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function saveJSON(key: string, value: unknown) {
-  try { window.localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ }
-}
-
-function masteryLevel(score: number, attempts: number): string {
-  if (!attempts) return "Not started";
-  if (score >= 1 && attempts >= 6) return "Verified";
-  if (score >= 1) return "Proficient";
-  if (score >= 0.7) return "Familiar";
-  return "Attempted";
-}
-
 type Lang = "en" | "fr" | "ar";
 
 const LANGS: Lang[] = ["en", "fr", "ar"];
@@ -221,29 +201,6 @@ function Tex({ latex, block = false }: { latex: string; block?: boolean }) {
   return <span dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-function badgeClass(status: string) {
-  if (status === "exact_symbolic_verified") return "badge exact";
-  if (status === "numerically_checked") return "badge numeric";
-  if (status === "formal_proof_verified") return "badge formal";
-  if (status === "unavailable") return "badge unavailable";
-  return "badge unverified";
-}
-
-function badgeLabel(status: string) {
-  switch (status) {
-    case "exact_symbolic_verified":
-      return "exact symbolic verification";
-    case "numerically_checked":
-      return "numerically checked (evidence, not a proof)";
-    case "formal_proof_verified":
-      return "formal proof verified (Lean kernel)";
-    case "unavailable":
-      return "unavailable";
-    default:
-      return "unverified";
-  }
-}
-
 async function postJson(path: string, body: unknown, extraHeaders: Record<string, string> = {}) {
   const res = await fetch(`${API}${path}`, {
     method: "POST",
@@ -260,13 +217,6 @@ async function postJson(path: string, body: unknown, extraHeaders: Record<string
   }
   if (!res.ok) throw new Error(data.detail || `request failed (${res.status})`);
   return data;
-}
-
-function parseMatrix(text: string): string[][] {
-  return text
-    .trim()
-    .split("\n")
-    .map((line) => line.split(",").map((v) => v.trim()).filter((v) => v !== ""));
 }
 
 function Plot({ points }: { points: { x: number; y: number }[] }) {
