@@ -468,7 +468,7 @@ def solve_summation(expression: str, index_variable: str, lower_text: str, upper
     expr = parse_expression(expression, index_variable)
     var = Symbol(index_variable)
     if var not in expr.free_symbols and expr.free_symbols:
-        var = sorted(expr.free_symbols, key=lambda s: s.name)[0]
+        var = min(expr.free_symbols, key=lambda s: s.name)
     lo = _parse_point(lower_text, index_variable)
     hi = _parse_point(upper_text, index_variable)
     result = summation(expr, (var, lo, hi))
@@ -534,7 +534,7 @@ def solve_ode(rhs_expression: str, variable: str = "x", dependent: str = "y",
         ic_ok = True
         if ics:
             (point, val), = ics.items()
-            x0v = list(point.args)[0]
+            x0v = next(iter(point.args))
             ic_ok = simplify(rhs_sol.subs(var, x0v) - val) == 0
             ok = ok and ic_ok
         all_ok = all_ok and ok
@@ -592,8 +592,8 @@ def solve_series_expansion(expression: str, variable: str, point_text: str = "0"
         evidence = f"numeric comparison unavailable: {exc}"
     return Solution("series_expand", "calculus", _latex(expr), _latex(poly), str(poly),
                     steps, status, evidence,
-                    [f"Expansion point: {point_text}. Terms shown: {terms}. "
-                     "Error grows away from the centre and beyond any singularity."])
+                    [(f"Expansion point: {point_text}. Terms shown: {terms}. "
+                     "Error grows away from the centre and beyond any singularity.")])
 
 
 def _transform_solution(operation, classification, input_expr, result, steps, ok, evidence, assumptions):
@@ -953,7 +953,7 @@ def stats_query(distribution: str, kind: str, params: dict, x_text: str = "") ->
             if n_i > 1000:
                 raise ExpressionError("n too large for pdf/cdf float cross-check (max 1000)")
             k = int(x_sym)
-            result = sum((_binom(n_i, i) * p_v**i * (1 - p_v) ** (n_i - i) for i in range(0, min(k, n_i) + 1)), S.Zero) if k >= 0 else S.Zero
+            result = sum((_binom(n_i, i) * p_v**i * (1 - p_v) ** (n_i - i) for i in range(min(k, n_i) + 1)), S.Zero) if k >= 0 else S.Zero
         def _pmf_math(k):
             return _math.comb(n_i, k) * (float(p_f) ** k) * ((1 - float(p_f)) ** (n_i - k)) if 0 <= k <= n_i else 0.0
         numeric, evidence = _stats_numeric_discrete(kind, result, x_sym, _pmf_math, n_i, mean_v, var_v)
@@ -979,7 +979,7 @@ def stats_query(distribution: str, kind: str, params: dict, x_text: str = "") ->
             k = int(x_sym)
             if k > 1000:
                 raise ExpressionError("x too large for pdf/cdf float cross-check (max 1000)")
-            result = sum((_exp_s(lam, i) for i in range(0, k + 1)), S.Zero) if k >= 0 else S.Zero
+            result = sum((_exp_s(lam, i) for i in range(k + 1)), S.Zero) if k >= 0 else S.Zero
         def _pmf_math2(k):
             lam_f = float(lam.evalf())
             return _math.exp(-lam_f) * lam_f**k / _math.factorial(k) if k >= 0 else 0.0
@@ -1085,7 +1085,7 @@ def _stats_numeric_discrete(kind, result, x_sym, pmf_math, n_i, mean_v, var_v):
     if kind == "pdf":
         approx = pmf_math(xv)
     else:
-        approx = sum(pmf_math(k) for k in range(0, xv + 1))
+        approx = sum(pmf_math(k) for k in range(xv + 1))
     ok = abs(approx - exact_float) <= 1e-9 * max(1.0, abs(exact_float))
     return approx, "discrete probabilities recomputed with independent float arithmetic" if ok else "float mismatch"
 
