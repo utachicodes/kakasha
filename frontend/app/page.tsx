@@ -3,9 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import MathEditor, { MathEditorHandle } from "@/components/MathEditor";
+import { API_BASE } from "@/lib/env";
 import { badgeClass, badgeLabel, loadJSON, masteryLevel, parseMatrix, saveJSON } from "@/lib/helpers";
-
-const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const DEFAULT_UID = "kakasha-user";
 
 type Step = {
@@ -202,7 +201,7 @@ function Tex({ latex, block = false }: { latex: string; block?: boolean }) {
 }
 
 async function postJson(path: string, body: unknown, extraHeaders: Record<string, string> = {}) {
-  const res = await fetch(`${API}${path}`, {
+  const res = await fetch(`${API_BASE}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...extraHeaders },
     body: JSON.stringify(body),
@@ -786,8 +785,8 @@ export default function Home() {
 
   const refreshProgress = useCallback(async (forUid?: string) => {
     const useUid = forUid ?? uid;
-    fetch(`${API}/api/mastery/${useUid}`).then((r) => r.json()).then(setMastery).catch(() => {});
-    fetch(`${API}/api/review-queue/${useUid}`)
+    fetch(`${API_BASE}/api/mastery/${useUid}`).then((r) => r.json()).then(setMastery).catch(() => {});
+    fetch(`${API_BASE}/api/review-queue/${useUid}`)
       .then((r) => r.json())
       .then((d) => setReviewDue(d.due || []))
       .catch(() => {});
@@ -850,7 +849,7 @@ export default function Home() {
         try {
           const form = new FormData();
           form.append("file", file);
-          const res = await fetch(`${API}/api/ocr`, { method: "POST", body: form });
+          const res = await fetch(`${API_BASE}/api/ocr`, { method: "POST", body: form });
           const data = await res.json();
           if (!res.ok) throw new Error(data.detail || `OCR failed (${res.status})`);
           setSource("plain");
@@ -867,7 +866,7 @@ export default function Home() {
     const form = new FormData();
     form.append("file", file);
     try {
-      const res = await fetch(`${API}/api/ocr`, { method: "POST", body: form });
+      const res = await fetch(`${API_BASE}/api/ocr`, { method: "POST", body: form });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || `OCR failed (${res.status})`);
       setSource("plain");
@@ -920,16 +919,16 @@ export default function Home() {
   }
 
   useEffect(() => {
-    fetch(`${API}/health`).then((r) => { if (r.ok) setBackendUp(true); }).catch(() => setBackendUp(false));
-    fetch(`${API}/api/curriculum`).then((r) => r.json()).then((d) => setCurriculum(d.topics || [])).catch(() => {});
-    fetch(`${API}/api/capabilities`).then((r) => r.json()).then((d) => setCapabilities(d.engines || [])).catch(() => {});
+    fetch(`${API_BASE}/health`).then((r) => { if (r.ok) setBackendUp(true); }).catch(() => setBackendUp(false));
+    fetch(`${API_BASE}/api/curriculum`).then((r) => r.json()).then((d) => setCurriculum(d.topics || [])).catch(() => {});
+    fetch(`${API_BASE}/api/capabilities`).then((r) => r.json()).then((d) => setCapabilities(d.engines || [])).catch(() => {});
     refreshProgress();
-    fetch(`${API}/api/prove/catalog`).then((r) => r.json()).then((d) => setTheorems(d.theorems || [])).catch(() => {});
-    fetch(`${API}/api/daily-challenge`).then((r) => r.json()).then(setDaily).catch(() => {});
+    fetch(`${API_BASE}/api/prove/catalog`).then((r) => r.json()).then((d) => setTheorems(d.theorems || [])).catch(() => {});
+    fetch(`${API_BASE}/api/daily-challenge`).then((r) => r.json()).then(setDaily).catch(() => {});
     try {
       const shareMatch = window.location.hash.match(/share=([A-Za-z0-9_-]+)/);
       if (shareMatch) {
-        fetch(`${API}/api/share/${shareMatch[1]}`)
+        fetch(`${API_BASE}/api/share/${shareMatch[1]}`)
           .then((r) => r.json())
           .then((d) => {
             const p = d.payload || {};
@@ -1310,7 +1309,7 @@ export default function Home() {
           <h1>{t(`mode.${mode}`)}</h1>
           <div className="mode-desc">{t(`desc.${mode}`)}</div>
           <span className={backendUp ? "status-dot up" : "status-dot"}>
-            {backendUp ? "backend connected" : `backend offline (${API})`}
+            {backendUp ? "backend connected" : `backend offline (${API_BASE})`}
           </span>
           <button className="icon-btn" onClick={toggleTheme} aria-label="Toggle theme">
             {theme === "dark" ? "Light theme" : "Dark theme"}
@@ -2034,7 +2033,7 @@ export default function Home() {
           <aside className="rail">
             <section className="panel" aria-label="Engines">
               <h3>{t("engines")}</h3>
-              {capabilities.length === 0 && <p className="muted">Backend not reachable at {API}.</p>}
+              {capabilities.length === 0 && <p className="muted">Backend not reachable at {API_BASE}.</p>}
               {capabilities.map((e: any) => (
                 <div className="engine-row" key={e.name}>
                   <span className={e.available ? "badge exact" : "badge unavailable"}>{e.available ? "available" : "not installed"}</span>
