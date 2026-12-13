@@ -1,17 +1,24 @@
 export function loadJSON<T>(key: string, fallback: T): T {
   try {
     const raw = typeof window !== "undefined" ? window.localStorage.getItem(key) : null;
-    return raw ? (JSON.parse(raw) as T) : fallback;
+    if (!raw) return fallback;
+    // JSON.parse returns an untyped value; hold it as unknown, then make the
+    // single justified cast to the caller-declared T (fixed by fallback's type).
+    const parsed: unknown = JSON.parse(raw);
+    return parsed as T;
   } catch {
     return fallback;
   }
 }
 
-export function saveJSON(key: string, value: unknown) {
+export function saveJSON(key: string, value: unknown): void {
   try { window.localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ }
 }
 
-export function masteryLevel(score: number, attempts: number): string {
+export function masteryLevel(
+  score: number,
+  attempts: number,
+): "Not started" | "Verified" | "Proficient" | "Familiar" | "Attempted" {
   if (!attempts) return "Not started";
   if (score >= 1 && attempts >= 6) return "Verified";
   if (score >= 1) return "Proficient";
@@ -19,7 +26,14 @@ export function masteryLevel(score: number, attempts: number): string {
   return "Attempted";
 }
 
-export function badgeClass(status: string) {
+export function badgeClass(
+  status: string,
+):
+  | "badge exact"
+  | "badge numeric"
+  | "badge formal"
+  | "badge unavailable"
+  | "badge unverified" {
   if (status === "exact_symbolic_verified") return "badge exact";
   if (status === "numerically_checked") return "badge numeric";
   if (status === "formal_proof_verified") return "badge formal";
@@ -27,7 +41,14 @@ export function badgeClass(status: string) {
   return "badge unverified";
 }
 
-export function badgeLabel(status: string) {
+export function badgeLabel(
+  status: string,
+):
+  | "exact symbolic verification"
+  | "numerically checked (evidence, not a proof)"
+  | "formal proof verified (Lean kernel)"
+  | "unavailable"
+  | "unverified" {
   switch (status) {
     case "exact_symbolic_verified":
       return "exact symbolic verification";
