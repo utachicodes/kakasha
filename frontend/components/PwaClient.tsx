@@ -31,7 +31,9 @@ export default function PwaClient() {
       report(event.message || "unknown error");
     }
     function onRejection(event: PromiseRejectionEvent) {
-      const reason = event.reason;
+      // lib.dom types PromiseRejectionEvent.reason loosely (untyped); hold
+      // it as unknown so no implicit loose type propagates into reporting.
+      const reason: unknown = event.reason;
       report(reason instanceof Error ? reason.message : String(reason));
     }
     window.addEventListener("error", onError);
