@@ -36,4 +36,18 @@ line-length = 100
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "I", "PIE808", "FURB192", "RUF015", "ISC004", "RUF059", "ASYNC", "PLW1510"]
+select = ["E4", "E7", "E9", "F", "I", "PIE808", "FURB192", "RUF015", "ISC004", "RUF059", "ASYNC", "PLW1510", "BLE001", "S110", "S112", "B008"]
+
+# Intentional patterns (issue #29 decisions, 2026-12-14):
+# BLE001 blind except: the labelled-evidence fallback design (a numeric
+# cross-check that is unavailable degrades the result to UNVERIFIED
+# instead of failing the request). Broadening/narrowing the catches is a
+# design change, so the pattern is suppressed per file, deliberately.
+# S110/S112 silent fallbacks live in the same solver paths; the backend
+# has no logging infrastructure to report them to yet.
+# B008 in main.py is the standard FastAPI File(...) parameter idiom.
+[tool.ruff.lint.per-file-ignores]
+"app/solver.py" = ["BLE001", "S110", "S112"]
+"app/tutor.py" = ["BLE001"]
+"app/main.py" = ["BLE001", "S110", "B008"]
+"app/store.py" = ["BLE001"]
