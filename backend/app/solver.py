@@ -8,6 +8,7 @@ truth in this codebase; there is no LLM call in the computation path.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from sympy import (
@@ -427,7 +428,7 @@ def solve_definite_integral(expression: str, variable: str, lower_text: str, upp
         exact_val = float(result.evalf())
         lo_f, hi_f = float(lo.evalf()), float(hi.evalf())
         # Composite Simpson rule for finite intervals; SciPy quad otherwise.
-        if lo_f == lo_f and hi_f == hi_f and abs(lo_f) != float("inf") and abs(hi_f) != float("inf"):
+        if math.isfinite(lo_f) and math.isfinite(hi_f):
             n = 4000
             hstep = (hi_f - lo_f) / n
             total = 0.0
@@ -1209,7 +1210,7 @@ def sample_expression(expression: str, variable: str, lo: float, hi: float, coun
             yv = float(expr.subs(var, xv).evalf())
         except Exception:
             continue
-        if yv != yv or yv in (float("inf"), float("-inf")):
+        if not math.isfinite(yv):
             continue
         points.append({"x": round(xv, 10), "y": yv})
     return {"expression_latex": _latex(expr), "variable": str(var), "points": points,
