@@ -27,6 +27,7 @@ def _run(binary: str, script: str, stdin_text: str | None = None, extra_args: tu
         capture_output=True,
         text=True,
         timeout=_TIMEOUT,
+        check=False,
     )
     if proc.returncode != 0:
         raise ExpressionError(f"{binary} failed: {(proc.stderr or proc.stdout)[-500:]}")
@@ -279,7 +280,7 @@ def sage_op(operation: str, params: dict):
         if n == 0 or abs(n) > 10**18:
             raise ExpressionError("n must be nonzero with at most 10^18 magnitude")
         proc = subprocess.run([binary, "-c", f"print(factor({n}))"],
-                              capture_output=True, text=True, timeout=300)
+                              capture_output=True, text=True, timeout=300, check=False)
         if proc.returncode != 0:
             raise ExpressionError(f"sage failed: {(proc.stderr or proc.stdout)[-500:]}")
         lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
@@ -298,7 +299,7 @@ def sage_op(operation: str, params: dict):
         if 4 * a**3 + 27 * b**2 == 0:
             raise ExpressionError("singular curve: 4a^3 + 27b^2 = 0")
         proc = subprocess.run([binary, "-c", f"print(EllipticCurve([{a},{b}]).rank())"],
-                              capture_output=True, text=True, timeout=600)
+                              capture_output=True, text=True, timeout=600, check=False)
         if proc.returncode != 0:
             raise ExpressionError(f"sage failed: {(proc.stderr or proc.stdout)[-500:]}")
         lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]

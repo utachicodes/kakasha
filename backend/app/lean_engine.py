@@ -106,7 +106,7 @@ def _compile(code: str, lean: str, cwd: str, timeout: int = 180):
             fh.write(code)
         try:
             proc = subprocess.run(
-                [lean, path], cwd=cwd, capture_output=True, text=True, timeout=timeout
+                [lean, path], cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False
             )
         except subprocess.TimeoutExpired:
             return None, "Lean compilation timed out."

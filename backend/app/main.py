@@ -517,7 +517,7 @@ def _run_tesseract(tesseract: str, tmp_path: str):
     """Run tesseract synchronously; async callers must use run_in_threadpool."""
     return subprocess.run(
         [tesseract, tmp_path, "stdout", "--psm", "6"],
-        capture_output=True, text=True, timeout=120,
+        capture_output=True, text=True, timeout=120, check=False,
     )
 
 

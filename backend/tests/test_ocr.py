@@ -86,7 +86,7 @@ def test_ocr_image_mocked_tesseract_returns_text_shape(monkeypatch):
     assert len(calls) == 1
     assert calls[0]["cmd"][:1] == ["/fake/tesseract"]
     assert calls[0]["cmd"][2:] == ["stdout", "--psm", "6"]
-    assert calls[0]["kwargs"] == {"capture_output": True, "text": True, "timeout": 120}
+    assert calls[0]["kwargs"] == {"capture_output": True, "text": True, "timeout": 120, "check": False}
     assert calls[0]["tmp_exists"] is True
     assert not os.path.exists(calls[0]["cmd"][1])
 
