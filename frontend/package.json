@@ -27,5 +27,8 @@
     "eslint-config-next": "^15.5.29",
     "typescript": "^5.7.0",
     "vitest": "^5.1.2"
-  }
+  },
+  "trustedDependencies": [
+    "tesseract.js"
+  ]
 }

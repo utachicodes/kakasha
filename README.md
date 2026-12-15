@@ -20,8 +20,8 @@ Frontend (Node 20 or newer), in a second terminal:
 
 ```
 cd frontend
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
 Open http://localhost:3000. The frontend uses http://localhost:8000 by default (override with NEXT_PUBLIC_API_URL).
@@ -114,7 +114,7 @@ Frontend:
 
 ```
 cd frontend
-npm run build
+bun run build
 ```
 
 ## Repository layout
