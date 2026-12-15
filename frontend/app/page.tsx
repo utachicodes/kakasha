@@ -977,7 +977,7 @@ export default function Home() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [backendUp, setBackendUp] = useState(false);
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [theme, setTheme] = useState<"light" | "dark">("dark");
 
   const [checkSteps, setCheckSteps] = useState("2*x*cos(x)");
   const [checkResult, setCheckResult] = useState<CheckWorkResult | null>(null);
@@ -1186,8 +1186,7 @@ export default function Home() {
 
   useEffect(() => {
     const saved = typeof window !== "undefined" ? window.localStorage.getItem("kakasha-theme") : null;
-    const prefersDark = typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const initial = saved === "dark" || saved === "light" ? saved : prefersDark ? "dark" : "light";
+    const initial = saved === "dark" || saved === "light" ? saved : "dark";
     setTheme(initial);
     document.documentElement.dataset.theme = initial;
   }, []);
