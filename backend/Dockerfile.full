@@ -12,7 +12,7 @@
 #
 # Deploy to a container host (Fly.io example):
 #   fly launch --dockerfile backend/Dockerfile.full --name kakasha-api
-#   fly secrets set DATABASE_URL=... AUTH_SECRET=... CORS_ORIGINS=https://kakasha.utachi.website
+#   fly secrets set DATABASE_URL=... CORS_ORIGINS=https://kakasha.utachi.website
 #   fly deploy
 # Then point the frontend at it (NEXT_PUBLIC_API_URL) and redeploy the frontend.
 FROM python:3.12-slim-bookworm
