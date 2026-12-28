@@ -46,6 +46,16 @@ def _valid_int(value, name: str, lo=None, hi=None) -> int:
 
 # ---------------- PARI/GP ----------------
 
+# First 13 prime bases: deterministic for all n < 3317044064679887385961981
+# (Sorenson-Webster). This covers every integer the isprime API accepts.
+_MR_BASES = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41)
+_MR_DETERMINISTIC_BOUND = 3317044064679887385961981
+_MR_EVIDENCE = (
+    "GP isprime agrees with a deterministic Miller-Rabin check in Python "
+    "using the first 13 prime bases (2..41), valid for n < 3.3e24"
+)
+
+
 def pari_available() -> bool:
     return shutil.which("gp") is not None
 
@@ -53,7 +63,11 @@ def pari_available() -> bool:
 def _miller_rabin(n: int) -> bool:
     if n < 2:
         return False
-    for p in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29):
+    if n >= _MR_DETERMINISTIC_BOUND:
+        raise ExpressionError(
+            f"n must be less than {_MR_DETERMINISTIC_BOUND} for a deterministic Miller-Rabin check"
+        )
+    for p in _MR_BASES:
         if n % p == 0:
             return n == p
     d = n - 1
@@ -61,7 +75,9 @@ def _miller_rabin(n: int) -> bool:
     while d % 2 == 0:
         d //= 2
         r += 1
-    for a in (2, 3, 5, 7, 11, 13, 17):
+    for a in _MR_BASES:
+        if a >= n:
+            continue
         x = pow(a, d, n)
         if x in (1, n - 1):
             continue
@@ -79,7 +95,7 @@ def pari_op(operation: str, params: dict):
         return {"engine": "PARI/GP", "available": False, "status": "unavailable",
                 "detail": "gp binary not found on PATH"}
     if operation == "isprime":
-        n = _valid_int(params.get("n"), "n", 0, 10**18)
+        n = _valid_int(params.get("n"), "n", 0, _MR_DETERMINISTIC_BOUND - 1)
         out = _run("gp", f"print(isprime({n}))\n", stdin_text="")
         gp_result = out.strip().splitlines()[-1].strip() if out.strip() else ""
         py_result = _miller_rabin(n)
@@ -87,7 +103,7 @@ def pari_op(operation: str, params: dict):
         return {"engine": "PARI/GP", "available": True, "operation": operation,
                 "n": n, "result": py_result, "gp_output": gp_result,
                 "verification_status": "exact_symbolic_verified" if agree else "unverified",
-                "evidence": "GP isprime agrees with a deterministic Miller-Rabin check in Python"
+                "evidence": _MR_EVIDENCE
                 if agree else "GP and Python disagree"}
     if operation == "factorint":
         n = _valid_int(params.get("n"), "n")
