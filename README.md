@@ -160,6 +160,8 @@ Environment variables:
 | `NEXT_PUBLIC_API_URL` | frontend project | Backend base URL baked in at build time |
 | `DATABASE_URL` | backend project | Neon Postgres connection string |
 | `CORS_ORIGINS` | backend project (optional) | Extra comma separated browser origins |
+| `RATE_LIMIT_PER_MINUTE` | backend project (optional) | Per client request limit per minute, default 300, minimum 10. Process local, so each instance keeps its own counters |
+| `TRUST_PROXY` | backend project (optional) | Set to `1` to key the rate limiter on the last `X-Forwarded-For` hop instead of the peer address. Only enable it when the backend is reachable solely through a proxy that sets that header, otherwise clients can spoof it. Off by default |
 
 Redeploy after merging to main:
 

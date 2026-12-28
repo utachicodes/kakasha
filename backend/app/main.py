@@ -50,23 +50,40 @@ app.add_middleware(
 class RateLimiter:
     """Sliding-window per-key limiter (best effort per process instance)."""
 
-    def __init__(self, limit_per_minute: int = 300, window_seconds: float = 60.0):
+    def __init__(
+        self,
+        limit_per_minute: int = 300,
+        window_seconds: float = 60.0,
+        max_keys: int = 10_000,
+    ):
         self.limit = limit_per_minute
         self.window = window_seconds
+        self.max_keys = max_keys
         self._hits: dict = {}
         self._lock = threading.Lock()
 
     def allow(self, key: str, now: float | None = None) -> bool:
         now = time.time() if now is None else now
         with self._lock:
-            dq = self._hits.setdefault(key, deque())
             cutoff = now - self.window
+            dq = self._hits.get(key)
+            if dq is None:
+                if len(self._hits) >= self.max_keys:
+                    self._sweep(cutoff)
+                dq = self._hits[key] = deque()
             while dq and dq[0] <= cutoff:
                 dq.popleft()
             if len(dq) >= self.limit:
                 return False
             dq.append(now)
             return True
+
+    def _sweep(self, cutoff: float) -> None:
+        """Drop expired keys; if still full, evict the oldest-tracked keys."""
+        for k in [k for k, d in self._hits.items() if not d or d[-1] <= cutoff]:
+            del self._hits[k]
+        while len(self._hits) >= self.max_keys:
+            del self._hits[next(iter(self._hits))]
 
 
 def _rate_limit() -> int:
@@ -79,11 +96,23 @@ def _rate_limit() -> int:
 _rate_limiter = RateLimiter(_rate_limit())
 
 
+def _client_key(request) -> str:
+    """Rate limit identity. With TRUST_PROXY=1 use the last X-Forwarded-For
+    hop (the one appended by our own proxy); never enable it unless the
+    backend is only reachable through a proxy that sets that header."""
+    if os.environ.get("TRUST_PROXY", "").lower() in ("1", "true", "yes"):
+        fwd = request.headers.get("x-forwarded-for", "")
+        hop = fwd.split(",")[-1].strip()
+        if hop:
+            return hop
+    return request.client.host if request.client else "unknown"
+
+
 @app.middleware("http")
 async def _rate_limit_middleware(request, call_next):
     if request.url.path == "/health":
         return await call_next(request)
-    client = request.client.host if request.client else "unknown"
+    client = _client_key(request)
     if not _rate_limiter.allow(client):
         from fastapi.responses import JSONResponse
 
