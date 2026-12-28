@@ -155,3 +155,33 @@ def test_curriculum_support_levels():
     by_id = {t["id"]: t for t in data["topics"]}
     assert by_id["calculus-1"]["support"] == "supported"
     assert by_id["measure-theory"]["support"] == "unavailable"
+
+
+def test_rate_limiter_evicts_and_bounds_keys():
+    from app.main import RateLimiter
+
+    rl = RateLimiter(limit_per_minute=5, window_seconds=60, max_keys=50)
+    for i in range(40):
+        assert rl.allow(f"k{i}", now=0.0)
+    for i in range(200):
+        assert rl.allow(f"n{i}", now=1000.0)
+        assert len(rl._hits) <= 50
+    assert not any(k.startswith("k") for k in rl._hits)
+    for _ in range(5):
+        rl.allow("hot", now=2000.0)
+    assert not rl.allow("hot", now=2000.0)
+
+
+def test_client_key_trust_proxy(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.main import _client_key
+
+    req = SimpleNamespace(
+        headers={"x-forwarded-for": "6.6.6.6, 1.2.3.4"},
+        client=SimpleNamespace(host="10.0.0.1"),
+    )
+    monkeypatch.delenv("TRUST_PROXY", raising=False)
+    assert _client_key(req) == "10.0.0.1"
+    monkeypatch.setenv("TRUST_PROXY", "1")
+    assert _client_key(req) == "1.2.3.4"
