@@ -6,37 +6,53 @@ that finds no counterexample inside a bound is an observation, not a proof.
 from __future__ import annotations
 
 import math
+import os
+
+ABC_HARD_MAX_BOUND = 5000
+ABC_DEFAULT_MAX_BOUND = 1000
 
 
-def _radical(n: int) -> int:
-    m = n
-    out = 1
-    x = m
-    primes = []
-    d = 2
-    while d * d <= x:
-        if x % d == 0:
-            primes.append(d)
-            while x % d == 0:
-                x //= d
-        d += 1 if d == 2 else 2
-    if x > 1:
-        primes.append(x)
-    for q in primes:
-        out *= q
-    return out
+def abc_max_bound() -> int:
+    """Public cap on the abc search bound.
+
+    Override with KAKASHA_ABC_MAX_BOUND; never above ABC_HARD_MAX_BOUND, since
+    the search is O(bound^2) and the endpoint is unauthenticated.
+    """
+    try:
+        cap = int(os.environ.get("KAKASHA_ABC_MAX_BOUND", ABC_DEFAULT_MAX_BOUND))
+    except ValueError:
+        cap = ABC_DEFAULT_MAX_BOUND
+    return max(10, min(cap, ABC_HARD_MAX_BOUND))
+
+
+def _radical_table(n: int) -> list[int]:
+    """rad(k) for every k <= n, from a smallest-prime-factor sieve."""
+    spf = list(range(n + 1))
+    for i in range(2, math.isqrt(n) + 1):
+        if spf[i] == i:
+            for j in range(i * i, n + 1, i):
+                if spf[j] == j:
+                    spf[j] = i
+    rad = [1] * (n + 1)
+    for k in range(2, n + 1):
+        p = spf[k]
+        m = k // p
+        rad[k] = rad[m] if m % p == 0 else rad[m] * p
+    return rad
 
 
 def abc_search(bound: int):
     """Find coprime triples a + b = c with high abc quality log c / log rad(abc)."""
-    bound = max(10, min(int(bound), 5000))
+    bound = max(10, min(int(bound), abc_max_bound()))
+    rad_of = _radical_table(bound)
     found = []
     for c in range(5, bound + 1):
         for a in range(1, c):
             b = c - a
             if math.gcd(a, b) != 1:
                 continue
-            rad = _radical(a * b * c)
+            # a, b, c are pairwise coprime, so rad(abc) = rad(a) rad(b) rad(c).
+            rad = rad_of[a] * rad_of[b] * rad_of[c]
             if rad <= 1:
                 continue
             quality = math.log(c) / math.log(rad)
