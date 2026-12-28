@@ -179,7 +179,7 @@ docker compose -f docker-compose.yml -f docker-compose.full.yml up --build
 
 ```
 fly launch --dockerfile backend/Dockerfile.full --name kakasha-api
-fly secrets set DATABASE_URL=... AUTH_SECRET=... CORS_ORIGINS=https://kakasha.utachi.website
+fly secrets set DATABASE_URL=... CORS_ORIGINS=https://kakasha.utachi.website
 fly deploy
 ```
 

@@ -93,6 +93,14 @@ claims a result from an engine that did not run.
   (`KAKASHA_DB`, default `./kakasha.db`) otherwise. Docker Compose sets
   `DATABASE_URL` for the backend service.
 
+## Authentication
+
+There is no authentication and no server-side account. Accounts were
+removed; the frontend generates an opaque anonymous id in the browser and
+sends it as `user_id`, and the backend keys solve history and attempts by
+that value. It is an identifier, not a credential, so treat it as
+unauthenticated. No secret such as `AUTH_SECRET` is read by the code.
+
 ## Curriculum graph
 
 `backend/app/knowledge.py` defines topics with additive level, prerequisite
